@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3
+
+### Fixed
+
+- **The log's line about the session before** no longer says "froze" after a session that ended normally: it read
+  that session's own line about the one before it.
+
 ## 0.2.2 (2026-11-28)
 
 ### Improved
