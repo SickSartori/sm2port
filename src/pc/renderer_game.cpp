@@ -49,7 +49,10 @@ void minimap(RendererNarrowing& n, const SurfaceState& surface, Box b, uint32_t 
     const float cx = (g_map.left + g_map.right) / 2, cy = (g_map.top + g_map.bottom) / 2;
     const float rx = (g_map.right - g_map.left) / 2 + kMargin, ry = (g_map.bottom - g_map.top) / 2 + kMargin;
     const float dx = ((b.left + b.right) / 2 - cx) / rx, dy = ((b.top + b.bottom) / 2 - cy) / ry;
-    if (dx * dx + dy * dy > 1) return;
+    // The "N" goes round the tilted disc with the camera, further out on its near side (the perspective): there it
+    // was past the margin, left at full size off the scaled map, and jumped between the two as the camera turned
+    // (issue 10, 28 Nov 2026: up to 1.8 of the margin's ellipse). Up to 2 of it, then.
+    if (dx * dx + dy * dy > 4) return;
     // shortcut: a flat piece ending left of the map is taken for the tutorials' box (which ends there) and left as drawn,
     // also an objective's marker on the map's west edge; tell them apart if the box ever turns out to reach further.
     if (texture != g_minimap_target && b.right <= g_map.left && !tilted) return;

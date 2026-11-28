@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- **The minimap's "N" stays with the map** (issue 10): on the disc's near side it was left at full size off the
+  map, so it jumped in and out as the camera turned.
 - **The log's line about the session before** no longer says "froze" after a session that ended normally: it read
   that session's own line about the one before it.
 
