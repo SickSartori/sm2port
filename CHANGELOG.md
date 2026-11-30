@@ -6,6 +6,8 @@
 
 - **The minimap's "N" stays with the map** (issue 10): on the disc's near side it was left at full size off the
   map, so it jumped in and out as the camera turned.
+- **A quick tap of Start or Back is no longer lost now and then** (mc3port issue 35): the tap that sm2port holds back
+  for a moment, to tell it from Back+Start, reached the game for one reading of the controller only.
 - **The log's line about the session before** no longer says "froze" after a session that ended normally: it read
   that session's own line about the one before it.
 
