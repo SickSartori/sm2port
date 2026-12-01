@@ -137,25 +137,27 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     // away from the centre, the objectives elsewhere; seen 16 November 2026). Left as the game draws it, it is right.
     //
     // The ring: its pieces, told by where they lie in its atlas, are narrowed as one towards its left edge (the last
-    // frame's), wherever it is: the first tutorial enlarges it and moves it towards the middle. The markers over the
-    // streets, from the same atlas, never are, nor moved: narrowed with the corner, those in it slid off what they
-    // mark, and those across its edge kept the ring wide. What else lies in its box (its grey tab, its dark lower half,
-    // drawn with other textures) goes with it; while it sits in the corner, also the rest of the corner.
+    // frame's), wherever it is: the first tutorial enlarges it and moves it towards the middle. What else lies in its
+    // box goes with it: its grey tab and its dark lower half (other textures), the special ability's blue bar (from
+    // the atlas), a marker passing over it. The missions' markers elsewhere (green, purple; the circle from the atlas,
+    // the arrow beside it) and what else lies in the corner while the ring sits there are each narrowed around their
+    // own middle: round, and where the game put them, the arrow still by its circle. Narrowed with the corner towards
+    // its side, they slid off what they mark and away from their arrows; left wide, they were ovals.
     const Box& ring_box = g_ring_last;
     const bool ring_known = ring_box.left <= ring_box.right;
     const float pad = 0.1f * (ring_box.right - ring_box.left);
+    const bool in_ring = ring_known && left >= ring_box.left - pad && right <= ring_box.right + pad &&
+                         top >= ring_box.top - pad && bottom <= ring_box.bottom + pad;
     if (ring_piece(state)) {
         n.factor = narrow;
         n.anchor = ring_known ? ring_box.left : left;
-    } else if (atlas_piece(state)) {
-        // a marker, left as drawn
-    } else if (ring_known && left >= ring_box.left - pad && right <= ring_box.right + pad && top >= ring_box.top - pad &&
-               bottom <= ring_box.bottom + pad) {
+    } else if (in_ring) {
         n.factor = narrow;
         n.anchor = ring_box.left;
-    } else if (ring_known && ring_box.right <= 0.35f * width && bottom <= 0.45f * height && right <= 0.35f * width) {
+    } else if ((atlas_piece(state) && !full_width && !full_height) ||
+               (ring_known && ring_box.right <= 0.35f * width && bottom <= 0.45f * height && right <= 0.35f * width)) {
         n.factor = narrow;
-        n.anchor = ring_box.left;
+        n.anchor = (left + right) / 2;
     } else if (bottom <= 0.45f * height && left >= 0.65f * width && !wide_top) {
         n.factor = narrow;
         n.anchor = width;
