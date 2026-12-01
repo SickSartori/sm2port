@@ -18,6 +18,13 @@
 - **The log's line about the session before** no longer says "froze" after a session that ended normally: it read
   that session's own line about the one before it.
 
+### Changed
+
+- **The log says where a late frame's time went**: for each frame shown late, how long the emulated graphics chip
+  waited for the game's commands, for the screen and for the drawing, and how long it decoded; and the same on
+  average every 600 frames on time. A drop in the frame rate then shows whether the game, the decoding or the drawing
+  fell behind (as in mc3port 0.4.3).
+
 ## 0.2.2 (2026-11-28)
 
 ### Improved
