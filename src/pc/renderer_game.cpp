@@ -21,14 +21,44 @@ std::atomic<bool> g_hud_hidden{false};
 std::atomic<uint64_t> g_frames{0};               // frames shown
 std::atomic<uint64_t> g_ring_frame{~0ull >> 1};  // the last one with the health ring
 std::atomic<uint64_t> g_wide_top_frame{~0ull >> 1};  // the last one with a HUD piece across the top right's edge
-std::atomic<uint64_t> g_wide_left_frame{~0ull >> 1};  // and across the top left's
 std::atomic<int> g_debug_hud{0};                 // SM2_DEBUG_HUD=<n>: the next n flat draws in the log, from each F7
 
-// The health ring (top left, with the spider-sense meter): pieces of a 256x256 atlas, the only HUD texture of that
-// format seen there. The game draws it only while playing, not under its menus nor in its cutscenes.
-constexpr uint32_t kRingAtlasFormat = 0x08810E29;
+struct Box {
+    float left = 1, right = 0, top = 0, bottom = 0;
+};
 
 bool ring_on_screen() { return g_frames.load() - g_ring_frame.load() <= 3; }
+
+// Where in the atlas the ring's pieces lie (u0, u1, v0, v1), all those seen in play and in the first tutorial; the
+// meters' fills are cut out of theirs as they empty. The markers over the streets come from the same atlas: a piece
+// elsewhere in it is one of them, or something else, and is left as the game draws it.
+constexpr float kRingRegions[][4] = {
+    {0.531f, 1, 0, 0.219f}, {0.79f, 1, 0.25f, 0.641f}, {0.531f, 1, 0.805f, 1},
+    {0, 0.469f, 0.57f, 1},  {0.469f, 0.719f, 0.375f, 0.625f}, {0, 0.234f, 0.375f, 0.41f},
+};
+
+// A flat piece of the ring's atlas (its texture rectangle in the extent fields, nv2a_kelvin.cpp), and whether it is
+// one of the ring's.
+bool atlas_piece(const DrawState& s) {
+    return s.screen_left <= s.screen_right && s.textures[0].enabled && s.textures[0].descriptor.format == kRingAtlasFormat &&
+           s.extent_left <= s.extent_right;
+}
+bool ring_piece(const DrawState& s) {
+    if (!atlas_piece(s)) return false;
+    constexpr float e = 0.004f;  // a texel is 0.0039
+    for (const auto& r : kRingRegions) {
+        if (s.extent_left >= r[0] - e && s.extent_right <= r[1] + e && s.extent_top >= r[2] - e &&
+            s.extent_bottom <= r[3] + e) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Where the ring's pieces were drawn: this frame's so far, and the whole of the last frame's (surface pixels). GPU
+// thread only.
+Box g_ring_now, g_ring_last;
+uint64_t g_ring_now_frame = 0;
 
 // The minimap, a bit smaller: its map is a 128x128 render target that the game clears with
 // a depth buffer (renderer_game_clear), drawn as a tilted disc; the disc's border, its "N", the player's arrow and the
@@ -36,9 +66,6 @@ bool ring_on_screen() { return g_frames.load() - g_ring_frame.load() <= 3; }
 // before, as its border comes first) is scaled with it, around its centre. GPU thread only.
 constexpr float kMinimapScale = 0.85f;
 std::atomic<uint32_t> g_minimap_target{0};
-struct Box {
-    float left = 1, right = 0, top = 0, bottom = 0;
-};
 Box g_map;                   // where the map was last drawn
 uint64_t g_map_frame = ~0ull >> 1;
 
@@ -68,7 +95,7 @@ void minimap(RendererNarrowing& n, const SurfaceState& surface, Box b, uint32_t 
 // Flat draws over the 3D scene on a shown frame (nv2a_kelvin.cpp measures them). Narrowed to nothing (factor 0 at
 // column 0: no pixel is covered and the scissor rectangle is empty) when they are to go; towards a side for the HUD.
 RendererNarrowing narrowing(const SurfaceState& surface, float left, float right, float top, float bottom,
-                             bool ring_atlas) {
+                             const DrawState& state) {
     RendererNarrowing n;
     if (left > right || !surface.width || !surface.height) return n;
     const float width = static_cast<float>(surface.width), height = static_cast<float>(surface.height);
@@ -87,8 +114,8 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
         return n;
     }
     // Setting hud_aspect. In 16:9 the game draws its HUD with the pixels of 4:3, so the ring and the minimap come out a
-    // third too wide. While the ring is up, what lies wholly in a top corner is narrowed back towards its side (the
-    // ring, with its grey tab); not the lower left one, as the pieces of one box must share a column and the tutorials'
+    // third too wide. While the ring is up, the ring is narrowed back (below), and what lies wholly in the top right
+    // corner towards its side; not the lower left one, as the pieces of one box must share a column and the tutorials'
     // box there reaches past the middle (narrowing its pieces each towards its own side would tear it apart), nor the
     // lower right one (below). What counts is the part inside the scissor rectangle.
     const float shown = hle_wide_shape() ? renderer_aspect() : std::min(renderer_aspect(), 16.0f / 9.0f);
@@ -105,18 +132,30 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
         g_wide_top_frame = g_frames.load();
     }
     const bool wide_top = g_frames.load() - g_wide_top_frame.load() <= 3;
-    // The same at the top left: the first tutorial enlarges the ring and moves it towards the middle, past the corner,
-    // and its red arcs, still wholly in the corner, were narrowed away from it (the ring torn apart while it moved).
-    // Only the ring's own pieces count: a fight's markers cross that edge too, and left the ring wide all the while.
-    if (ring_atlas && bottom <= 0.45f * height && left < 0.35f * width && right > 0.35f * width && !full_width) {
-        g_wide_left_frame = g_frames.load();
-    }
-    const bool wide_left = g_frames.load() - g_wide_left_frame.load() <= 3;
     // Not the lower right: the minimap's map and border start at 0.63 of the width, left of where the tutorials' box
     // ends (0.66), so they stayed wide while the markers right of 0.67 were narrowed, off the map (the player's arrow
     // away from the centre, the objectives elsewhere; seen 16 November 2026). Left as the game draws it, it is right.
-    if (bottom <= 0.45f * height && right <= 0.35f * width && !wide_left) {
+    //
+    // The ring: its pieces, told by where they lie in its atlas, are narrowed as one towards its left edge (the last
+    // frame's), wherever it is: the first tutorial enlarges it and moves it towards the middle. The markers over the
+    // streets, from the same atlas, never are, nor moved: narrowed with the corner, those in it slid off what they
+    // mark, and those across its edge kept the ring wide. What else lies in its box (its grey tab, its dark lower half,
+    // drawn with other textures) goes with it; while it sits in the corner, also the rest of the corner.
+    const Box& ring_box = g_ring_last;
+    const bool ring_known = ring_box.left <= ring_box.right;
+    const float pad = 0.1f * (ring_box.right - ring_box.left);
+    if (ring_piece(state)) {
         n.factor = narrow;
+        n.anchor = ring_known ? ring_box.left : left;
+    } else if (atlas_piece(state)) {
+        // a marker, left as drawn
+    } else if (ring_known && left >= ring_box.left - pad && right <= ring_box.right + pad && top >= ring_box.top - pad &&
+               bottom <= ring_box.bottom + pad) {
+        n.factor = narrow;
+        n.anchor = ring_box.left;
+    } else if (ring_known && ring_box.right <= 0.35f * width && bottom <= 0.45f * height && right <= 0.35f * width) {
+        n.factor = narrow;
+        n.anchor = ring_box.left;
     } else if (bottom <= 0.45f * height && left >= 0.65f * width && !wide_top) {
         n.factor = narrow;
         n.anchor = width;
@@ -139,8 +178,14 @@ bool renderer_game_hud_up() { return ring_on_screen(); }
 RendererNarrowing renderer_game_narrowing(const SurfaceState& surface, const DrawState& state) {
     const float left = state.screen_left, right = state.screen_right, top = state.screen_top, bottom = state.screen_bottom;
     const uint32_t texture = state.textures[0].enabled ? state.textures[0].descriptor.address : 0;
-    RendererNarrowing n = narrowing(surface, left, right, top, bottom,
-                                    state.textures[0].enabled && state.textures[0].descriptor.format == kRingAtlasFormat);
+    if (ring_piece(state)) {  // where the ring is, for the next frame
+        if (g_ring_now_frame != g_frames.load()) g_ring_last = g_ring_now, g_ring_now = Box{}, g_ring_now_frame = g_frames.load();
+        Box& b = g_ring_now;
+        if (b.left > b.right) b = Box{left, right, top, bottom};
+        b.left = std::min(b.left, left), b.right = std::max(b.right, right);
+        b.top = std::min(b.top, top), b.bottom = std::max(b.bottom, bottom);
+    }
+    RendererNarrowing n = narrowing(surface, left, right, top, bottom, state);
     minimap(n, surface, left <= right ? Box{left, right, top, bottom}
                                       : Box{state.extent_left, state.extent_right, state.extent_top, state.extent_bottom},
             texture, left > right && state.extent_left <= state.extent_right);
@@ -167,10 +212,7 @@ void renderer_game_draw(const SurfaceState& surface, const DrawState& state, flo
     const TextureStage& texture = state.textures[0];
     if (!texture.enabled || !renderer_surface_shown(surface.color_address)) return;
     const bool flat = state.screen_left <= state.screen_right;
-    if (flat && texture.descriptor.format == kRingAtlasFormat && state.screen_right <= 0.35f * surface.width &&
-        state.screen_bottom <= 0.45f * surface.height) {
-        g_ring_frame = g_frames.load();
-    }
+    if (ring_piece(state)) g_ring_frame = g_frames.load();
     // F7 and what the measure misses: the tutorials' box's dark fill is not measured flat, but it is drawn in screen
     // space by its alpha (SRC_ALPHA, INV_SRC_ALPHA) with the texture of the box's flat edges. Such draws fade out with the
     // rest. Only in screen space (or with no depth buffer): that texture is the game's stand-in for untextured draws, the
