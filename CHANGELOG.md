@@ -2,6 +2,13 @@
 
 ## 0.2.3
 
+### Improved
+
+- **The game no longer keeps a core busy while it waits for the drawing**: Direct3D's wait for a nearby fence checked
+  over and over; it now sleeps until the drawing gets there, as in mc3port 0.4.3 (the same Direct3D). In a test at
+  60 fps the frame rate and the processor time stayed the same here: Spider-Man 2 waited there far less than
+  Midnight Club 3.
+
 ### Fixed
 
 - **The minimap's "N" stays with the map** (issue 10): on the disc's near side it was left at full size off the

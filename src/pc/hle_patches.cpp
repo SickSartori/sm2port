@@ -1,6 +1,7 @@
 #include "pc/hle_patches.h"
 
 #include <windows.h>
+#include <intrin.h>
 
 #include <cstdint>
 #include <algorithm>
@@ -178,7 +179,52 @@ __declspec(naked) void d3d_fence_event_wait() {
     }
 }
 
+// D3D's wait for a near fence (Italy 0x3C44FD) spins on the fence word until the GPU passes it. On the Xbox the GPU
+// passes it in microseconds; here the render thread writes it once it has drawn that far (mc3port, the same D3D: half
+// of the game's core in that loop at 60 fps, 1 Dec 2026). The wait now spins for 200 us, then sleeps on the word,
+// which the render thread wakes when it writes a fence (nv2a.cpp, kBackEndWriteSemaphoreRelease); 1 ms at most per
+// sleep, should a wake be missed.
+uint32_t g_near_fence_return = 0;  // the loop's epilogue in this build (Italy 0x3C4511): pop ebx, ebp, edi, esi; ret 8
+
+void __stdcall wait_near_fence(uint32_t device, uint32_t fence) {
+    const uint32_t issued = *reinterpret_cast<volatile uint32_t*>(device + 0x2C);
+    auto* done = reinterpret_cast<volatile uint32_t*>(*reinterpret_cast<volatile uint32_t*>(device + 0x30));
+    const auto passed = [&](uint32_t value) {
+        return static_cast<int32_t>(issued - fence) >= static_cast<int32_t>(issued - value);
+    };
+    static const LONGLONG spin_ticks = [] {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        return frequency.QuadPart / 5000;  // 200 us
+    }();
+    LARGE_INTEGER start, now;
+    QueryPerformanceCounter(&start);
+    for (;;) {
+        const uint32_t value = *done;
+        if (passed(value)) return;
+        QueryPerformanceCounter(&now);
+        if (now.QuadPart - start.QuadPart < spin_ticks) {
+            _mm_pause();
+            continue;
+        }
+        uint32_t seen = value;
+        WaitOnAddress(const_cast<uint32_t*>(done), &seen, sizeof(seen), 1);
+    }
+}
+
+// Replaces "mov edx,[esi+30h]; mov esi,[esi+2Ch]" at 0x3C44FD (esi = device, edi = fence) and the loop after it.
+__declspec(naked) void d3d_near_fence_wait() {
+    __asm {
+        push edi
+        push esi
+        call wait_near_fence
+        jmp dword ptr [g_near_fence_return]
+    }
+}
+
 const JumpPatch kJumpPatches[] = {
+    {"D3D fence wait, near: sleeps", 0x003C44FD, {0x8B, 0x56, 0x30, 0x8B, 0x76, 0x2C},
+     reinterpret_cast<const void*>(&d3d_near_fence_wait)},
     {"D3D fence wait, the event", 0x003C451E, {0x81, 0xC6, 0xCC, 0x1D, 0x00, 0x00},
      reinterpret_cast<const void*>(&d3d_fence_event_wait)},
     {"D3D kick-off", 0x003C4217, {0x8B, 0x88, 0x10, 0x04, 0x10}, reinterpret_cast<const void*>(&kick_off_without_trap)},
@@ -536,6 +582,7 @@ void apply_hle_patches(const Xbe& xbe) {
     patch_draw_distance(xbe);
     g_kick_off_return = build_address(xbe, 0x003C424B);
     g_read_get_return = build_address(xbe, 0x003C4099);
+    g_near_fence_return = build_address(xbe, 0x003C4511);
     for (const Patch& patch : kPatches) {
         const uint32_t address = find_address(xbe, patch.address, patch.original);
         if (!address) {
