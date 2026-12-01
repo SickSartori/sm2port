@@ -67,7 +67,8 @@ void minimap(RendererNarrowing& n, const SurfaceState& surface, Box b, uint32_t 
 
 // Flat draws over the 3D scene on a shown frame (nv2a_kelvin.cpp measures them). Narrowed to nothing (factor 0 at
 // column 0: no pixel is covered and the scissor rectangle is empty) when they are to go; towards a side for the HUD.
-RendererNarrowing narrowing(const SurfaceState& surface, float left, float right, float top, float bottom) {
+RendererNarrowing narrowing(const SurfaceState& surface, float left, float right, float top, float bottom,
+                             bool ring_atlas) {
     RendererNarrowing n;
     if (left > right || !surface.width || !surface.height) return n;
     const float width = static_cast<float>(surface.width), height = static_cast<float>(surface.height);
@@ -106,7 +107,8 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     const bool wide_top = g_frames.load() - g_wide_top_frame.load() <= 3;
     // The same at the top left: the first tutorial enlarges the ring and moves it towards the middle, past the corner,
     // and its red arcs, still wholly in the corner, were narrowed away from it (the ring torn apart while it moved).
-    if (bottom <= 0.45f * height && left < 0.35f * width && right > 0.35f * width && !full_width) {
+    // Only the ring's own pieces count: a fight's markers cross that edge too, and left the ring wide all the while.
+    if (ring_atlas && bottom <= 0.45f * height && left < 0.35f * width && right > 0.35f * width && !full_width) {
         g_wide_left_frame = g_frames.load();
     }
     const bool wide_left = g_frames.load() - g_wide_left_frame.load() <= 3;
@@ -137,7 +139,8 @@ bool renderer_game_hud_up() { return ring_on_screen(); }
 RendererNarrowing renderer_game_narrowing(const SurfaceState& surface, const DrawState& state) {
     const float left = state.screen_left, right = state.screen_right, top = state.screen_top, bottom = state.screen_bottom;
     const uint32_t texture = state.textures[0].enabled ? state.textures[0].descriptor.address : 0;
-    RendererNarrowing n = narrowing(surface, left, right, top, bottom);
+    RendererNarrowing n = narrowing(surface, left, right, top, bottom,
+                                    state.textures[0].enabled && state.textures[0].descriptor.format == kRingAtlasFormat);
     minimap(n, surface, left <= right ? Box{left, right, top, bottom}
                                       : Box{state.extent_left, state.extent_right, state.extent_top, state.extent_bottom},
             texture, left > right && state.extent_left <= state.extent_right);
