@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <unordered_set>
 
+#include "pc/game_pause.h"
 #include "pc/hle_patches.h"
 #include "pc/log.h"
 #include "pc/renderer_d3d11.h"
@@ -231,6 +232,10 @@ void renderer_game_draw(const SurfaceState& surface, const DrawState& state, flo
     }
 }
 
-void renderer_game_frame_shown() { ++g_frames; }
+// Only the game's own frames count: under the in-game menu (F1) the paused picture is presented every blank, and the
+// ring and the map, not drawn meanwhile, seemed gone on resuming; the map came out at full size for a moment.
+void renderer_game_frame_shown() {
+    if (!game_paused()) ++g_frames;
+}
 
 }  // namespace xport::pc
