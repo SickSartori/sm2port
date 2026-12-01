@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <unordered_set>
+#include <vector>
 
 #include "pc/game_pause.h"
 #include "pc/hle_patches.h"
@@ -59,7 +61,17 @@ bool ring_piece(const DrawState& s) {
 // Where the ring's pieces were drawn: this frame's so far, and the whole of the last frame's (surface pixels). GPU
 // thread only.
 Box g_ring_now, g_ring_last;
-uint64_t g_ring_now_frame = 0;
+// And the missions' markers' circles (the quads of the atlas narrowed around their own middle).
+std::vector<Box> g_markers_now, g_markers_last;
+uint64_t g_now_frame = 0;
+
+// A new frame: what this one drew becomes the last one's.
+void roll_frame() {
+    if (g_now_frame == g_frames.load()) return;
+    g_now_frame = g_frames.load();
+    g_ring_last = g_ring_now, g_ring_now = Box{};
+    g_markers_last.swap(g_markers_now), g_markers_now.clear();
+}
 
 // The minimap, a bit smaller: its map is a 128x128 render target that the game clears with
 // a depth buffer (renderer_game_clear), drawn as a tilted disc; the disc's border, its "N", the player's arrow and the
@@ -91,6 +103,17 @@ void minimap(RendererNarrowing& n, const SurfaceState& surface, Box b, uint32_t 
     n.anchor = cx;
     n.factor_y = kMinimapScale;
     n.anchor_y = cy;
+}
+
+// The last frame's marker circle a small draw lies on or beside (its arrows reach out by about the circle's size).
+const Box* marker_under(float left, float right, float top, float bottom, float width, float height) {
+    if (right - left >= 0.12f * width || bottom - top >= 0.15f * height) return nullptr;
+    const float cx = (left + right) / 2, cy = (top + bottom) / 2;
+    for (const Box& b : g_markers_last) {
+        const float rx = b.right - b.left, ry = b.bottom - b.top;
+        if (std::abs(cx - (b.left + b.right) / 2) <= rx && std::abs(cy - (b.top + b.bottom) / 2) <= ry) return &b;
+    }
+    return nullptr;
 }
 
 // Flat draws over the 3D scene on a shown frame (nv2a_kelvin.cpp measures them). Narrowed to nothing (factor 0 at
@@ -141,11 +164,12 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     // The ring: its pieces, told by where they lie in its atlas, are narrowed as one towards its left edge (the last
     // frame's), wherever it is: the first tutorial enlarges it and moves it towards the middle. What else lies in its
     // box goes with it: its grey tab and its dark lower half (other textures), the special ability's blue bar (from
-    // the atlas), a marker passing over it. The missions' markers elsewhere (green, purple: the circle a quad of the
-    // atlas, its "?" and its arrows small draws of several quads of it) and what else lies in the corner while the ring
-    // sits there are each narrowed around their own middle: round, and where the game put them, the arrow still by
-    // its circle; in the top right too, where the rest is narrowed towards the side and took the "?" out of its circle. Narrowed with the corner towards
-    // its side, they slid off what they mark and away from their arrows; left wide, they were ovals.
+    // the atlas), a marker passing over it.
+    // The missions' markers elsewhere (green, purple) are narrowed each around the middle of its circle (a quad of the
+    // atlas, the last frame's): round, where the game put them, with what is drawn on and around the circle (its "?",
+    // its arrows) in place. Narrowed with the corners towards their sides, they slid off what they mark and the "?"
+    // out of its circle; left wide, they were ovals. Other small pieces of the atlas, and what else lies in the top left
+    // corner while the ring sits there, are narrowed around their own middle.
     const Box& ring_box = g_ring_last;
     const bool ring_known = ring_box.left <= ring_box.right;
     const float pad = 0.1f * (ring_box.right - ring_box.left);
@@ -157,6 +181,10 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     } else if (in_ring) {
         n.factor = narrow;
         n.anchor = ring_box.left;
+    } else if (const Box* circle = marker_under(left, right, top, bottom, width, height)) {
+        n.factor = narrow;
+        n.anchor = (circle->left + circle->right) / 2;
+        marker = true;
     } else if ((state.textures[0].enabled && state.textures[0].descriptor.format == kRingAtlasFormat &&
                 ((atlas_piece(state) && !full_width && !full_height) ||
                  (right - left < 0.12f * width && bottom - top < 0.15f * height))) ||
@@ -186,8 +214,8 @@ bool renderer_game_hud_up() { return ring_on_screen(); }
 RendererNarrowing renderer_game_narrowing(const SurfaceState& surface, const DrawState& state) {
     const float left = state.screen_left, right = state.screen_right, top = state.screen_top, bottom = state.screen_bottom;
     const uint32_t texture = state.textures[0].enabled ? state.textures[0].descriptor.address : 0;
+    roll_frame();
     if (ring_piece(state)) {  // where the ring is, for the next frame
-        if (g_ring_now_frame != g_frames.load()) g_ring_last = g_ring_now, g_ring_now = Box{}, g_ring_now_frame = g_frames.load();
         Box& b = g_ring_now;
         if (b.left > b.right) b = Box{left, right, top, bottom};
         b.left = std::min(b.left, left), b.right = std::max(b.right, right);
@@ -201,7 +229,11 @@ RendererNarrowing renderer_game_narrowing(const SurfaceState& surface, const Dra
     minimap(n, surface, left <= right ? Box{left, right, top, bottom}
                                       : Box{state.extent_left, state.extent_right, state.extent_top, state.extent_bottom},
             texture, left > right && state.extent_left <= state.extent_right);
-    if (marker && n.factor == 1) n = hud;
+    if (marker && n.factor == 1) {
+        n = hud;
+        // a marker's circle, for what the next frame draws on it (not the minimap's: those go with the map)
+        if (atlas_piece(state) && g_markers_now.size() < 32) g_markers_now.push_back(Box{left, right, top, bottom});
+    }
     if (g_debug_hud > 0 && left <= right) {
         --g_debug_hud;
         log_line("hud: %.0f..%.0f x %.0f..%.0f on %08X, texture %08X -> %.3f towards %.0f", left, right, top, bottom,
