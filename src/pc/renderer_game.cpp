@@ -96,7 +96,8 @@ void minimap(RendererNarrowing& n, const SurfaceState& surface, Box b, uint32_t 
 // Flat draws over the 3D scene on a shown frame (nv2a_kelvin.cpp measures them). Narrowed to nothing (factor 0 at
 // column 0: no pixel is covered and the scissor rectangle is empty) when they are to go; towards a side for the HUD.
 RendererNarrowing narrowing(const SurfaceState& surface, float left, float right, float top, float bottom,
-                             const DrawState& state) {
+                             const DrawState& state, bool& marker) {
+    marker = false;
     RendererNarrowing n;
     if (left > right || !surface.width || !surface.height) return n;
     const float width = static_cast<float>(surface.width), height = static_cast<float>(surface.height);
@@ -140,9 +141,10 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     // The ring: its pieces, told by where they lie in its atlas, are narrowed as one towards its left edge (the last
     // frame's), wherever it is: the first tutorial enlarges it and moves it towards the middle. What else lies in its
     // box goes with it: its grey tab and its dark lower half (other textures), the special ability's blue bar (from
-    // the atlas), a marker passing over it. The missions' markers elsewhere (green, purple; the circle from the atlas,
-    // the arrow beside it) and what else lies in the corner while the ring sits there are each narrowed around their
-    // own middle: round, and where the game put them, the arrow still by its circle. Narrowed with the corner towards
+    // the atlas), a marker passing over it. The missions' markers elsewhere (green, purple: the circle a quad of the
+    // atlas, its "?" and its arrows small draws of several quads of it) and what else lies in the corner while the ring
+    // sits there are each narrowed around their own middle: round, and where the game put them, the arrow still by
+    // its circle; in the top right too, where the rest is narrowed towards the side and took the "?" out of its circle. Narrowed with the corner towards
     // its side, they slid off what they mark and away from their arrows; left wide, they were ovals.
     const Box& ring_box = g_ring_last;
     const bool ring_known = ring_box.left <= ring_box.right;
@@ -155,10 +157,13 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     } else if (in_ring) {
         n.factor = narrow;
         n.anchor = ring_box.left;
-    } else if ((atlas_piece(state) && !full_width && !full_height) ||
+    } else if ((state.textures[0].enabled && state.textures[0].descriptor.format == kRingAtlasFormat &&
+                ((atlas_piece(state) && !full_width && !full_height) ||
+                 (right - left < 0.12f * width && bottom - top < 0.15f * height))) ||
                (ring_known && ring_box.right <= 0.35f * width && bottom <= 0.45f * height && right <= 0.35f * width)) {
         n.factor = narrow;
         n.anchor = (left + right) / 2;
+        marker = true;
     } else if (bottom <= 0.45f * height && left >= 0.65f * width && !wide_top) {
         n.factor = narrow;
         n.anchor = width;
@@ -188,10 +193,15 @@ RendererNarrowing renderer_game_narrowing(const SurfaceState& surface, const Dra
         b.left = std::min(b.left, left), b.right = std::max(b.right, right);
         b.top = std::min(b.top, top), b.bottom = std::max(b.bottom, bottom);
     }
-    RendererNarrowing n = narrowing(surface, left, right, top, bottom, state);
+    bool marker = false;
+    const RendererNarrowing hud = narrowing(surface, left, right, top, bottom, state, marker);
+    // The minimap's markers (the objectives' dots, the red pin, the "N") are small pieces of the ring's atlas too: on
+    // the map they go with it, not each around its own middle (they slid off it).
+    RendererNarrowing n = marker ? RendererNarrowing{} : hud;
     minimap(n, surface, left <= right ? Box{left, right, top, bottom}
                                       : Box{state.extent_left, state.extent_right, state.extent_top, state.extent_bottom},
             texture, left > right && state.extent_left <= state.extent_right);
+    if (marker && n.factor == 1) n = hud;
     if (g_debug_hud > 0 && left <= right) {
         --g_debug_hud;
         log_line("hud: %.0f..%.0f x %.0f..%.0f on %08X, texture %08X -> %.3f towards %.0f", left, right, top, bottom,
