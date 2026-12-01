@@ -4,6 +4,11 @@
 
 ### Improved
 
+- **The camera turns like in today's games**: the right stick up looks up and right turns the view to the right, and
+  the mouse, which goes through the stick, does the same. Spider-Man 2 did the opposite on both axes. The game's two
+  Invert options in its menu now give the old way; `camera_modern = 0` in `sm2port.ini` brings back the game's own
+  behaviour. Nothing in the save changes.
+
 - **The game no longer keeps a core busy while it waits for the drawing**: Direct3D's wait for a nearby fence checked
   over and over; it now sleeps until the drawing gets there, as in mc3port 0.4.3 (the same Direct3D). In a test at
   60 fps the frame rate and the processor time stayed the same here: Spider-Man 2 waited there far less than

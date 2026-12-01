@@ -305,6 +305,19 @@ const Patch kPatches[] = {
     {"near objects lists compared", 0x0023410D, {0x81, 0xFF, 0xEE, 0x02, 0x00, 0x00}, {0x81, 0xFF, 0x00, 0x10, 0x00, 0x00}},
 };
 
+// Setting camera_modern. With the game's options as a new game sets them, the right stick turns the camera the way of
+// its time: up looks down, right turns the view to the left (screenshots, 1 Dec 2026). The camera's turn from the stick
+// (World 0x16AE89 and 0x16AEE3) flips each axis when its option is on ([C+0x92C] left-right, [C+0x92D] up-down, copied
+// from the save's OPT_INVERT_CAMERA_LR and _UD): "test al,al" becomes "cmp al,1", so the axes flip when the option is
+// off. Today's way by default, and the game's two Invert options in its menu now give the old one. The mouse moves
+// the stick, so it follows. Nothing is written to the save.
+const Patch kModernCamera[] = {
+    {"camera left-right the modern way", 0x0016AB89, {0x8A, 0x86, 0x2C, 0x09, 0x00, 0x00, 0x84, 0xC0},
+     {0x8A, 0x86, 0x2C, 0x09, 0x00, 0x00, 0x3C, 0x01}},
+    {"camera up-down the modern way", 0x0016ABE3, {0x8A, 0x86, 0x2D, 0x09, 0x00, 0x00, 0x84, 0xC0},
+     {0x8A, 0x86, 0x2D, 0x09, 0x00, 0x00, 0x3C, 0x01}},
+};
+
 // The address where the patch's original bytes are in this build; 0 if they are not there.
 uint32_t find_address(const Xbe& xbe, uint32_t address, const std::vector<uint8_t>& original) {
     const uint32_t candidate = build_address(xbe, address);
@@ -583,7 +596,9 @@ void apply_hle_patches(const Xbe& xbe) {
     g_kick_off_return = build_address(xbe, 0x003C424B);
     g_read_get_return = build_address(xbe, 0x003C4099);
     g_near_fence_return = build_address(xbe, 0x003C4511);
-    for (const Patch& patch : kPatches) {
+    std::vector<Patch> patches(std::begin(kPatches), std::end(kPatches));
+    if (setting_at_start("camera_modern") != 0) patches.insert(patches.end(), std::begin(kModernCamera), std::end(kModernCamera));
+    for (const Patch& patch : patches) {
         const uint32_t address = find_address(xbe, patch.address, patch.original);
         if (!address) {
             log_line("HLE: %s at %08X does not match this XBE, not patched", patch.name, patch.address);
