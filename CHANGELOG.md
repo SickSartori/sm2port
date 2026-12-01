@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- **The health ring stays whole in the first tutorial**: when the tutorial enlarges the ring and moves it towards the
+  middle, its red arcs were pulled off it towards the left edge (with "Round HUD" on, in 16:9). While the ring is out
+  of its corner it is now drawn as the game draws it, a little wide, and round again once back.
 - **The minimap's "N" stays with the map** (issue 10): on the disc's near side it was left at full size off the
   map, so it jumped in and out as the camera turned.
 - **A quick tap of Start or Back is no longer lost now and then** (mc3port issue 35): the tap that sm2port holds back

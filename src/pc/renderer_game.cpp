@@ -21,6 +21,7 @@ std::atomic<bool> g_hud_hidden{false};
 std::atomic<uint64_t> g_frames{0};               // frames shown
 std::atomic<uint64_t> g_ring_frame{~0ull >> 1};  // the last one with the health ring
 std::atomic<uint64_t> g_wide_top_frame{~0ull >> 1};  // the last one with a HUD piece across the top right's edge
+std::atomic<uint64_t> g_wide_left_frame{~0ull >> 1};  // and across the top left's
 std::atomic<int> g_debug_hud{0};                 // SM2_DEBUG_HUD=<n>: the next n flat draws in the log, from each F7
 
 // The health ring (top left, with the spider-sense meter): pieces of a 256x256 atlas, the only HUD texture of that
@@ -103,10 +104,16 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
         g_wide_top_frame = g_frames.load();
     }
     const bool wide_top = g_frames.load() - g_wide_top_frame.load() <= 3;
+    // The same at the top left: the first tutorial enlarges the ring and moves it towards the middle, past the corner,
+    // and its red arcs, still wholly in the corner, were narrowed away from it (the ring torn apart while it moved).
+    if (bottom <= 0.45f * height && left < 0.35f * width && right > 0.35f * width && !full_width) {
+        g_wide_left_frame = g_frames.load();
+    }
+    const bool wide_left = g_frames.load() - g_wide_left_frame.load() <= 3;
     // Not the lower right: the minimap's map and border start at 0.63 of the width, left of where the tutorials' box
     // ends (0.66), so they stayed wide while the markers right of 0.67 were narrowed, off the map (the player's arrow
     // away from the centre, the objectives elsewhere; seen 16 November 2026). Left as the game draws it, it is right.
-    if (bottom <= 0.45f * height && right <= 0.35f * width) {
+    if (bottom <= 0.45f * height && right <= 0.35f * width && !wide_left) {
         n.factor = narrow;
     } else if (bottom <= 0.45f * height && left >= 0.65f * width && !wide_top) {
         n.factor = narrow;
