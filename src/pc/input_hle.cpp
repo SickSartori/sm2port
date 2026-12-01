@@ -215,6 +215,12 @@ void press(XboxGamepad& pad, const std::string& button) {
     else if (button == "rt") pad.analog[kAnalogRightTrigger] = 255;
     else if (button == "sl") pad.thumb_lx = -32768;  // steer with the left stick
     else if (button == "sr") pad.thumb_lx = 32767;
+    else if (button == "su") pad.thumb_ly = 32767;  // the left stick forward and back
+    else if (button == "sd") pad.thumb_ly = -32768;
+    else if (button == "cl") pad.thumb_rx = -32768;  // the camera: the right stick
+    else if (button == "cr") pad.thumb_rx = 32767;
+    else if (button == "cu") pad.thumb_ry = 32767;
+    else if (button == "cd") pad.thumb_ry = -32768;
 }
 
 // The test script's presses on controller `port` (added to a real pad's state when one is connected).
