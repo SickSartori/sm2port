@@ -71,6 +71,9 @@ if ($From) {
     Copy-Item third_party/imgui/LICENSE.txt "$stage\licenses\imgui-LICENSE.txt"
     Copy-Item third_party/fonts/OFL.txt "$stage\licenses\barlow-OFL.txt"
     Copy-Item third_party/sdl3/LICENSE.txt "$stage\licenses\sdl3-LICENSE.txt"
+    Copy-Item external/xport/third_party/rl_achievements/LICENSE "$stage\licenses\recomp-achievements-LICENSE.txt"
+    Copy-Item external/xport/third_party/rl_achievements/third_party/rcheevos/LICENSE "$stage\licenses\rcheevos-LICENSE.txt"
+    Copy-Item external/xport/third_party/rl_achievements/third_party/cjson/LICENSE "$stage\licenses\cjson-LICENSE.txt"
 }
 
 $forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in ".iso", ".xbe", ".xiso", ".log", ".ini" }

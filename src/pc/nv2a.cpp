@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "pc/achievements.h"
 #include "pc/game_pause.h"
 #include "pc/input_hle.h"
 #include "pc/kernel_internal.h"
@@ -442,6 +443,7 @@ void service_present() {
             if (last_flip_vblank) {
                 log_frame_times(static_cast<uint32_t>(vblank - last_flip_vblank));
                 profile_frame_shown(static_cast<uint32_t>(vblank - last_flip_vblank));
+                achievements_frame();
             }
             last_flip_vblank = vblank;
         }

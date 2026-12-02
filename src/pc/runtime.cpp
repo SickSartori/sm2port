@@ -28,6 +28,7 @@
 
 #include "core/xbe.h"
 #include "core/xdvdfs.h"
+#include "pc/achievements.h"
 #include "pc/crash_report.h"
 #include "pc/exec_memory.h"
 #include "pc/dsound_hle.h"
@@ -717,6 +718,7 @@ extern "C" __declspec(dllexport) __declspec(noreturn) void __cdecl sm2_run(void*
     map_xbe(*g_xbe, host);
 
     apply_hle_patches(*g_xbe);
+    achievements_start(SM2PORT_VERSION);
     install_dsound_hle(*g_xbe);
     install_input_hle(*g_xbe);
     const FsPatchReport fs = patch_fs_reads(*g_xbe, g_exec_memory);

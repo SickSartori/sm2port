@@ -7,10 +7,13 @@ licences:
 |---|---|---|
 | Dear ImGui 1.92.9b, by Omar Cornut and contributors | `third_party/imgui` | MIT, see `third_party/imgui/LICENSE.txt` |
 | SDL 3.4.20, by Sam Lantinga and contributors | downloaded by CMake while building (not in the repository); its licence is in `third_party/sdl3` | zlib, see `third_party/sdl3/LICENSE.txt` |
+| Recomp Achievements SDK, by Ripalda | `external/xport/third_party/rl_achievements` | Recomp Achievements License 1.0 (free for any game), see `external/xport/third_party/rl_achievements/LICENSE` |
+| rcheevos, by RetroAchievements.org | `external/xport/third_party/rl_achievements/third_party/rcheevos` | MIT, see its `LICENSE` |
+| cJSON, by Dave Gamble and cJSON contributors | `external/xport/third_party/rl_achievements/third_party/cjson` | MIT, see its `LICENSE` |
 | Barlow Semi Condensed, by Jeremy Tribby (The Barlow Project Authors) | `third_party/fonts` | SIL Open Font License 1.1, see `third_party/fonts/OFL.txt` |
 | Launcher music, by SickSartori, generated for sm2port with ElevenLabs Music through Magnific | `res/launcher_music.mp3` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-The Barlow fonts and the music are built into `sm2runtime.dll` as resources; SDL is linked into it.
+The Barlow fonts and the music are built into `sm2runtime.dll` as resources; SDL and the Recomp Achievements SDK are linked into it.
 
 The launcher music was made with ElevenLabs Music: if you reuse it, the [ElevenLabs Music Terms](https://elevenlabs.io/music-terms)
 apply too (for example, no film, TV, radio or commercial games, and no music libraries).

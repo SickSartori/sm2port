@@ -2,6 +2,11 @@
 
 ## 0.2.3
 
+### Added
+
+- **Ready for Recomp Achievements**, as in mc3port 0.4.3: started from RecompLauncher, sm2port lets its achievements
+  watch the game, so they unlock as you play once the game has a list there. Outside RecompLauncher nothing changes.
+
 ### Improved
 
 - **The camera turns like in today's games**: the right stick up looks up and right turns the view to the right, and
