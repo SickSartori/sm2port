@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "pc/achievements.h"
 #include "pc/game_pause.h"
 #include "pc/input_hle.h"
 #include "pc/kernel_internal.h"
@@ -130,6 +131,66 @@ uint8_t g_subchannel_class[8] = {};
 bool g_renderer_ready = false;
 std::atomic<bool> g_present_requested{false};
 std::atomic<uint32_t> g_frames_shown{0};  // game frames: changes of the shown buffer (nv2a_frames_shown)
+
+// Where a frame's time goes, for the log: on the GPU thread, between two FLIP_INCREMENT_WRITEs (one game frame decoded
+// and drawn), how long it waited for the game's commands (idle), for the screen (FLIP_STALL), for the render thread
+// (its flush at the flip), and the rest (decoding). A frame shown late gets a line of its own, the others an average
+// every 600: so a drop in the frame rate says whether the game, the decoding or the drawing was late. A frame takes 2
+// blanks at 30 fps (60 Hz) and 1 at 60 and 120 fps (blanks at 60 and 120 Hz).
+constexpr uint32_t kLateFrameLines = 5;  // in 10 s; the others only counted (menus run below the frame rate)
+double timeline_us() {
+    static const double frequency = [] {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        return static_cast<double>(f.QuadPart) / 1e6;
+    }();
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return static_cast<double>(now.QuadPart) / frequency;
+}
+struct FrameTimes {
+    double start = 0, idle = 0, stall = 0, flush = 0, flip = 0;
+};
+FrameTimes g_frame_now, g_frame_done;
+struct FrameSums {
+    uint32_t frames = 0, late = 0;
+    double window = 0, idle = 0, stall = 0, flush = 0, to_shown = 0;
+} g_normal_sums;
+uint32_t g_late_frame_lines = 0;
+ULONGLONG g_late_frame_lines_since = 0;
+
+void log_frame_times(uint32_t blanks) {
+    static const uint32_t expected = setting_at_start("frame_rate") >= 60 ? 1 : 2;
+    const FrameTimes& f = g_frame_done;
+    if (!f.start) return;
+    const double window = f.flip - f.start, to_shown = timeline_us() - f.flip;
+    const double decode = window - f.idle - f.stall - f.flush;
+    FrameSums& s = g_normal_sums;
+    if (blanks > expected) {
+        ++s.late;
+        if (GetTickCount64() - g_late_frame_lines_since >= 10000) {
+            g_late_frame_lines_since = GetTickCount64();
+            g_late_frame_lines = 0;
+        }
+        if (g_late_frame_lines < kLateFrameLines) {
+            ++g_late_frame_lines;
+            log_line("frames: one shown after %u blanks; its %.1f ms on the GPU thread: game's commands awaited %.1f, "
+                     "screen awaited %.1f, drawing awaited %.1f, decoding %.1f; shown %.1f ms after",
+                     blanks, window / 1000, f.idle / 1000, f.stall / 1000, f.flush / 1000, decode / 1000,
+                     to_shown / 1000);
+        }
+    } else if (blanks == expected) {
+        ++s.frames, s.window += window, s.idle += f.idle, s.stall += f.stall, s.flush += f.flush;
+        s.to_shown += to_shown;
+        if (s.frames == 600) {
+            log_line("frames: 600 on time (and %u late meanwhile), on average %.1f ms on the GPU thread: game's commands "
+                     "awaited %.1f, screen awaited %.1f, drawing awaited %.1f, decoding %.1f; shown %.1f ms after",
+                     s.late, s.window / 600000, s.idle / 600000, s.stall / 600000, s.flush / 600000,
+                     (s.window - s.idle - s.stall - s.flush) / 600000, s.to_shown / 600000);
+            s = FrameSums{};
+        }
+    }
+}
 
 struct DisplayMode {
     uint32_t mode = 0;
@@ -379,7 +440,11 @@ void service_present() {
             ++flips, ++g_frames_shown, last_front = front;
             static uint64_t last_flip_vblank = 0;
             const uint64_t vblank = g_frames;
-            if (last_flip_vblank) profile_frame_shown(static_cast<uint32_t>(vblank - last_flip_vblank));
+            if (last_flip_vblank) {
+                log_frame_times(static_cast<uint32_t>(vblank - last_flip_vblank));
+                profile_frame_shown(static_cast<uint32_t>(vblank - last_flip_vblank));
+                achievements_frame();
+            }
             last_flip_vblank = vblank;
         }
         if (++presents == 600) {
@@ -483,6 +548,10 @@ void trap_software_method(uint32_t subchannel, uint32_t method, uint32_t argumen
 // FLIP_STALL: wait until the buffer about to be rendered into is no longer the one on screen, i.e. until the
 // vertical blank ISR has advanced the read counter (NV_PGRAPH_INCREMENT) past it.
 void flip_stall() {
+    struct Add {  // for the frame's times (timeline_us)
+        double start = timeline_us();
+        ~Add() { g_frame_now.stall += timeline_us() - start; }
+    } add;
     for (int waited = 0;; waited += 5) {
         {
             std::lock_guard<std::mutex> lock(g_register_mutex);
@@ -602,7 +671,16 @@ void execute_method(uint32_t subchannel, uint32_t method, uint32_t argument) {
         case kSetFlipWrite: set_flip_field(20, argument); return;
         case kSetFlipModulo: set_flip_field(28, argument); return;
         case kFlipIncrementWrite: {
-            renderer_flush();
+            {  // the end of a frame's times (timeline_us)
+                const double before = timeline_us();
+                renderer_flush();
+                const double after = timeline_us();
+                g_frame_now.flush += after - before;
+                g_frame_now.flip = after;
+                g_frame_done = g_frame_now;
+                g_frame_now = FrameTimes{};
+                g_frame_now.start = after;
+            }
             std::lock_guard<std::mutex> lock(g_register_mutex);
             const uint32_t surface = reg(kPgraphSurface);
             const uint32_t modulo = std::max<uint32_t>(1, (surface >> 28) & 7);
@@ -618,7 +696,10 @@ void execute_method(uint32_t subchannel, uint32_t method, uint32_t argument) {
             // Direct3D's fences, over twenty a frame: written when the drawing has come this far, without waiting for it.
             renderer_after_drawing(
                 [](uint32_t address, uint32_t value) {
-                    if (uint8_t* semaphore = physical_pointer(address)) *reinterpret_cast<volatile uint32_t*>(semaphore) = value;
+                    if (uint8_t* semaphore = physical_pointer(address)) {
+                        *reinterpret_cast<volatile uint32_t*>(semaphore) = value;
+                        WakeByAddressAll(semaphore);  // the game's wait for a near fence (hle_patches.cpp)
+                    }
                 },
                 g_kelvin.dma_semaphore + g_kelvin.semaphore_offset, argument);
             return;
@@ -780,7 +861,9 @@ void gpu_thread() {
     for (;;) {
         {
             ProfileScope scope(ProfileTime::idle);
+            const double before = timeline_us();  // for the frame's times (timeline_us)
             WaitForSingleObject(g_put_written, 5);
+            g_frame_now.idle += timeline_us() - before;
         }
         service_present();
         profile_log_if_due();

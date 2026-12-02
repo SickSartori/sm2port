@@ -918,6 +918,22 @@ void draw(uint32_t count, const VertexSource& source, Fetch fetch) {
         if (flat) {
             g_k.draw.screen_left = left, g_k.draw.screen_right = right;
             g_k.draw.screen_top = top, g_k.draw.screen_bottom = bottom;
+            // Spider-Man 2's health ring and the markers over the streets are pieces of one texture, told apart by where
+            // in it they lie (renderer_game.cpp): for such a quad, the texture's rectangle goes in the extent fields,
+            // unused for flat draws (u in left..right, v in top..bottom).
+            if (count == 4 && g_k.draw.textures[0].enabled &&
+                g_k.draw.textures[0].descriptor.format == kRingAtlasFormat) {
+                const uint32_t uv = fixed_function ? kInTexture0 : 2;  // the game's HUD programs read it from 2
+                float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+                for (uint32_t i = 0; i < count; ++i) {
+                    std::copy(std::begin(g_k.attribute), std::end(g_k.attribute), inputs);
+                    fetch(i, inputs);
+                    u0 = std::min(u0, inputs[uv][0]), u1 = std::max(u1, inputs[uv][0]);
+                    v0 = std::min(v0, inputs[uv][1]), v1 = std::max(v1, inputs[uv][1]);
+                }
+                g_k.draw.extent_left = u0, g_k.draw.extent_right = u1;
+                g_k.draw.extent_top = v0, g_k.draw.extent_bottom = v1;
+            }
         } else if (count <= 8 && hud_draw && !uses_depth) {
             // The minimap's tilted disc and its "N": projected, they are where the HUD is. Drawn over the scene (depth
             // test ALWAYS, no depth write): a small piece of the city behind the minimap (a door, a sign at the foot

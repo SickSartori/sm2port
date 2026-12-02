@@ -1,6 +1,7 @@
 #include "pc/hle_patches.h"
 
 #include <windows.h>
+#include <intrin.h>
 
 #include <cstdint>
 #include <algorithm>
@@ -178,7 +179,52 @@ __declspec(naked) void d3d_fence_event_wait() {
     }
 }
 
+// D3D's wait for a near fence (Italy 0x3C44FD) spins on the fence word until the GPU passes it. On the Xbox the GPU
+// passes it in microseconds; here the render thread writes it once it has drawn that far (mc3port, the same D3D: half
+// of the game's core in that loop at 60 fps, 1 Dec 2026). The wait now spins for 200 us, then sleeps on the word,
+// which the render thread wakes when it writes a fence (nv2a.cpp, kBackEndWriteSemaphoreRelease); 1 ms at most per
+// sleep, should a wake be missed.
+uint32_t g_near_fence_return = 0;  // the loop's epilogue in this build (Italy 0x3C4511): pop ebx, ebp, edi, esi; ret 8
+
+void __stdcall wait_near_fence(uint32_t device, uint32_t fence) {
+    const uint32_t issued = *reinterpret_cast<volatile uint32_t*>(device + 0x2C);
+    auto* done = reinterpret_cast<volatile uint32_t*>(*reinterpret_cast<volatile uint32_t*>(device + 0x30));
+    const auto passed = [&](uint32_t value) {
+        return static_cast<int32_t>(issued - fence) >= static_cast<int32_t>(issued - value);
+    };
+    static const LONGLONG spin_ticks = [] {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        return frequency.QuadPart / 5000;  // 200 us
+    }();
+    LARGE_INTEGER start, now;
+    QueryPerformanceCounter(&start);
+    for (;;) {
+        const uint32_t value = *done;
+        if (passed(value)) return;
+        QueryPerformanceCounter(&now);
+        if (now.QuadPart - start.QuadPart < spin_ticks) {
+            _mm_pause();
+            continue;
+        }
+        uint32_t seen = value;
+        WaitOnAddress(const_cast<uint32_t*>(done), &seen, sizeof(seen), 1);
+    }
+}
+
+// Replaces "mov edx,[esi+30h]; mov esi,[esi+2Ch]" at 0x3C44FD (esi = device, edi = fence) and the loop after it.
+__declspec(naked) void d3d_near_fence_wait() {
+    __asm {
+        push edi
+        push esi
+        call wait_near_fence
+        jmp dword ptr [g_near_fence_return]
+    }
+}
+
 const JumpPatch kJumpPatches[] = {
+    {"D3D fence wait, near: sleeps", 0x003C44FD, {0x8B, 0x56, 0x30, 0x8B, 0x76, 0x2C},
+     reinterpret_cast<const void*>(&d3d_near_fence_wait)},
     {"D3D fence wait, the event", 0x003C451E, {0x81, 0xC6, 0xCC, 0x1D, 0x00, 0x00},
      reinterpret_cast<const void*>(&d3d_fence_event_wait)},
     {"D3D kick-off", 0x003C4217, {0x8B, 0x88, 0x10, 0x04, 0x10}, reinterpret_cast<const void*>(&kick_off_without_trap)},
@@ -257,6 +303,19 @@ const Patch kPatches[] = {
     {"near objects list size, second", 0x00233E15, {0x68, 0x74, 0x17, 0x00, 0x00}, {0x68, 0x04, 0x80, 0x00, 0x00}},
     {"near objects list clear, second", 0x00233E29, {0xBA, 0xEE, 0x02, 0x00, 0x00}, {0xBA, 0x00, 0x10, 0x00, 0x00}},
     {"near objects lists compared", 0x0023410D, {0x81, 0xFF, 0xEE, 0x02, 0x00, 0x00}, {0x81, 0xFF, 0x00, 0x10, 0x00, 0x00}},
+};
+
+// Setting camera_modern. With the game's options as a new game sets them, the right stick turns the camera the way of
+// its time: up looks down, right turns the view to the left (screenshots, 1 Dec 2026). The camera's turn from the stick
+// (World 0x16AE89 and 0x16AEE3) flips each axis when its option is on ([C+0x92C] left-right, [C+0x92D] up-down, copied
+// from the save's OPT_INVERT_CAMERA_LR and _UD): "test al,al" becomes "cmp al,1", so the axes flip when the option is
+// off. Today's way by default, and the game's two Invert options in its menu now give the old one. The mouse moves
+// the stick, so it follows. Nothing is written to the save.
+const Patch kModernCamera[] = {
+    {"camera left-right the modern way", 0x0016AB89, {0x8A, 0x86, 0x2C, 0x09, 0x00, 0x00, 0x84, 0xC0},
+     {0x8A, 0x86, 0x2C, 0x09, 0x00, 0x00, 0x3C, 0x01}},
+    {"camera up-down the modern way", 0x0016ABE3, {0x8A, 0x86, 0x2D, 0x09, 0x00, 0x00, 0x84, 0xC0},
+     {0x8A, 0x86, 0x2D, 0x09, 0x00, 0x00, 0x3C, 0x01}},
 };
 
 // The address where the patch's original bytes are in this build; 0 if they are not there.
@@ -517,6 +576,23 @@ void apply_hle_patches(const Xbe& xbe) {
             if (const uint32_t constant = setting_at_start("frame_rate") >= 120 ? find_address(xbe, 0x0048F158, original) : 0) {
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(constant)) = rate * 2;
                 log_line("HLE: frame rate at %08X set to 119.88 fps", constant);
+                // Two places take seconds from the blank of the last swap times 1/60 (0x46689C), not from the step:
+                // the renderer's time (0x344290) and a repeating one, of which 0x307C9A keeps the fraction. At 120 Hz
+                // blanks they ran twice as fast (measured: x2.00 of the wall clock, x1.00 at 60 fps); their fmul
+                // reads 1/120 instead.
+                static const float kBlankSeconds = 1.0f / 120;
+                const uint32_t sixtieth = build_address(xbe, 0x0046689C);
+                for (const uint32_t site : {0x00307CAFu, 0x003442C1u}) {
+                    std::vector<uint8_t> fmul = {0xD8, 0x0D, 0, 0, 0, 0};  // fmul dword ptr [sixtieth]
+                    std::memcpy(fmul.data() + 2, &sixtieth, sizeof(sixtieth));
+                    if (const uint32_t address = find_address(xbe, site, fmul)) {
+                        const auto seconds = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&kBlankSeconds));
+                        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(address) + 2), &seconds, 4);
+                        log_line("HLE: blank time at %08X in 1/120 s", address);
+                    } else {
+                        log_line("HLE: blank time at %08X does not match this XBE, it runs at double speed", site);
+                    }
+                }
             } else if (setting_at_start("frame_rate") >= 120) {
                 log_line("HLE: frame rate constant not found, the game would run at double speed at 120 fps");
             }
@@ -536,7 +612,10 @@ void apply_hle_patches(const Xbe& xbe) {
     patch_draw_distance(xbe);
     g_kick_off_return = build_address(xbe, 0x003C424B);
     g_read_get_return = build_address(xbe, 0x003C4099);
-    for (const Patch& patch : kPatches) {
+    g_near_fence_return = build_address(xbe, 0x003C4511);
+    std::vector<Patch> patches(std::begin(kPatches), std::end(kPatches));
+    if (setting_at_start("camera_modern") != 0) patches.insert(patches.end(), std::begin(kModernCamera), std::end(kModernCamera));
+    for (const Patch& patch : patches) {
         const uint32_t address = find_address(xbe, patch.address, patch.original);
         if (!address) {
             log_line("HLE: %s at %08X does not match this XBE, not patched", patch.name, patch.address);

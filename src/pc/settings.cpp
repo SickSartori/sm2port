@@ -24,6 +24,7 @@ struct Setting {
 
 const Setting kSettings[] = {
     {"game_language", 0, "Game language: 0 = like Windows, 1 = English, 3 = German, 4 = French, 5 = Spanish, 6 = Italian."},
+    {"camera_modern", 1, "Camera with the right stick and the mouse: 1 = like today's games (up looks up, right turns right; the game's Invert options give the old way), 0 = like the Xbox."},
     {"mouse_look", 1, "Mouse look: 1 = the mouse moves the camera (and the left and right buttons are X and the right trigger), 0 = off."},
     {"mouse_sensitivity", 1, "Mouse look speed: 1 is the default, 2 twice as fast, 0.5 half as fast."},
     {"mouse_invert", 0, "Mouse look up and down: 0 = moving the mouse up looks up, 1 = inverted (like a flight stick)."},

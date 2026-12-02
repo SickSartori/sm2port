@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.2.3 (2026-12-02)
+
+### Added
+
+- **Ready for Recomp Achievements**, as in mc3port 0.4.3: started from RecompLauncher, sm2port lets its achievements
+  watch the game, so they unlock as you play once the game has a list there. Outside RecompLauncher nothing changes.
+
+### Improved
+
+- **The camera turns like in today's games**: the right stick up looks up and right turns the view to the right, and
+  the mouse, which goes through the stick, does the same. Spider-Man 2 did the opposite on both axes. The game's two
+  Invert options in its menu now give the old way; `camera_modern = 0` in `sm2port.ini` brings back the game's own
+  behaviour. Nothing in the save changes.
+
+- **The game no longer keeps a core busy while it waits for the drawing**: Direct3D's wait for a nearby fence checked
+  over and over; it now sleeps until the drawing gets there, as in mc3port 0.4.3 (the same Direct3D). In a test at
+  60 fps the frame rate and the processor time stayed the same here: Spider-Man 2 waited there far less than
+  Midnight Club 3.
+
+### Fixed
+
+- **Stopped music keeps what the game gives it until the game lets it go**, as in mc3port 0.4.3: handing it straight
+  back made Midnight Club 3 decode the rest of a song in a row at every song change. The same code runs here.
+
+- **At 120 fps nothing in the game runs twice as fast any more**: two clocks of the game, among them the one its
+  drawing takes its time from, counted the screen's refreshes as sixtieths of a second, and at 120 fps there are 120
+  of them a second. They now go at the speed they have at 30 and 60 fps; the rest of the game already did.
+- **The health ring stays whole in the first tutorial**: when the tutorial enlarges the ring and moves it towards the
+  middle, its red arcs were pulled off it towards the left edge (with "Round HUD" on, in 16:9). While the ring is out
+  of its corner it is now drawn as the game draws it, a little wide, and round again once back.
+- **The minimap's "N" stays with the map** (issue 10): on the disc's near side it was left at full size off the
+  map, so it jumped in and out as the camera turned.
+- **A quick tap of Start or Back is no longer lost now and then** (mc3port issue 35): the tap that sm2port holds back
+  for a moment, to tell it from Back+Start, reached the game for one reading of the controller only.
+- **The log's line about the session before** no longer says "froze" after a session that ended normally: it read
+  that session's own line about the one before it.
+
+### Changed
+
+- **The log says where a late frame's time went**: for each frame shown late, how long the emulated graphics chip
+  waited for the game's commands, for the screen and for the drawing, and how long it decoded; and the same on
+  average every 600 frames on time. A drop in the frame rate then shows whether the game, the decoding or the drawing
+  fell behind (as in mc3port 0.4.3).
+
 ## 0.2.2 (2026-11-28)
 
 ### Improved

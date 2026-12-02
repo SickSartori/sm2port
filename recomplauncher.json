@@ -2,6 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "sm2port",
+  "repo": "SickSartori/sm2port",
   "inputs": [
     {
       "id": "game",
