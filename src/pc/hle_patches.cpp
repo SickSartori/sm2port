@@ -576,6 +576,23 @@ void apply_hle_patches(const Xbe& xbe) {
             if (const uint32_t constant = setting_at_start("frame_rate") >= 120 ? find_address(xbe, 0x0048F158, original) : 0) {
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(constant)) = rate * 2;
                 log_line("HLE: frame rate at %08X set to 119.88 fps", constant);
+                // Two places take seconds from the blank of the last swap times 1/60 (0x46689C), not from the step:
+                // the renderer's time (0x344290) and a repeating one, of which 0x307C9A keeps the fraction. At 120 Hz
+                // blanks they ran twice as fast (measured: x2.00 of the wall clock, x1.00 at 60 fps); their fmul
+                // reads 1/120 instead.
+                static const float kBlankSeconds = 1.0f / 120;
+                const uint32_t sixtieth = build_address(xbe, 0x0046689C);
+                for (const uint32_t site : {0x00307CAFu, 0x003442C1u}) {
+                    std::vector<uint8_t> fmul = {0xD8, 0x0D, 0, 0, 0, 0};  // fmul dword ptr [sixtieth]
+                    std::memcpy(fmul.data() + 2, &sixtieth, sizeof(sixtieth));
+                    if (const uint32_t address = find_address(xbe, site, fmul)) {
+                        const auto seconds = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&kBlankSeconds));
+                        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(address) + 2), &seconds, 4);
+                        log_line("HLE: blank time at %08X in 1/120 s", address);
+                    } else {
+                        log_line("HLE: blank time at %08X does not match this XBE, it runs at double speed", site);
+                    }
+                }
             } else if (setting_at_start("frame_rate") >= 120) {
                 log_line("HLE: frame rate constant not found, the game would run at double speed at 120 fps");
             }

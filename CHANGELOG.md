@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- **At 120 fps nothing in the game runs twice as fast any more**: two clocks of the game, among them the one its
+  drawing takes its time from, counted the screen's refreshes as sixtieths of a second, and at 120 fps there are 120
+  of them a second. They now go at the speed they have at 30 and 60 fps; the rest of the game already did.
 - **The health ring stays whole in the first tutorial**: when the tutorial enlarges the ring and moves it towards the
   middle, its red arcs were pulled off it towards the left edge (with "Round HUD" on, in 16:9). While the ring is out
   of its corner it is now drawn as the game draws it, a little wide, and round again once back.
