@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4
+
+### Fixed
+
+- **A press of Start or Back no longer lost now and then** (mc3port issue 35): 0.2.3 covered quick taps, but a press a
+  little longer than the moment sm2port waits to tell it from Back+Start reached the game for a few milliseconds only,
+  and the game could miss it. A press of any length now reaches the game.
+
 ## 0.2.3 (2026-12-02)
 
 ### Added
