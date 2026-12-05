@@ -2,6 +2,13 @@
 
 ## 0.2.4
 
+### Changed
+
+- **Updating from the launcher without the browser**: in a copy installed with the setup, Update downloads the new
+  installer, keeps it only if its SHA-256 is the release's and it is signed by the same publisher as the running
+  program, and starts it when you press Install. If that cannot be done, your browser downloads it as before. The
+  portable and Linux packages are updated as before. It shows from the update after this one.
+
 ### Fixed
 
 - **The game no longer quits at start when its hard disk file cannot be opened** (mc3port issue 42): when another

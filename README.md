@@ -93,7 +93,8 @@ Compared with the console:
 
 **Installer**: download `sm2port-<version>-windows-setup.exe` from the
 [releases page](https://github.com/SickSartori/sm2port/releases) and run it. It installs for your user only (no
-administrator rights) and adds Start menu and desktop shortcuts.
+administrator rights) and adds Start menu and desktop shortcuts. When a new version is out, the launcher says so: its
+Update button downloads and checks the new installer, and you press Install.
 
 **Portable**: download `sm2port-<version>-windows-portable.zip`, extract it where you like and start `sm2.exe`. The
 files are code signed from 0.2.0 (see [Code signing policy](#code-signing-policy)); the certificate is new, so Windows
@@ -257,8 +258,10 @@ SHA-256 in `SHA256SUMS`. Earlier releases are not signed.
 sm2port collects no personal data and has no telemetry. The only connection it makes on its own is the update check:
 when the launcher opens, it asks `api.github.com` for this project's latest release. You can turn it off in the
 installer, or at any time with `check_updates = 0` in `Documents\sm2port\sm2port.ini`; started from RecompLauncher, it
-is always off. If you accept an update, the launcher opens the new installer's link on this project's GitHub
-releases in your browser, which downloads it; sm2port itself downloads and starts nothing. **Report a problem** only opens GitHub's bug form in your browser, filled in for you to read and send
+is always off. If you accept an update, an installed copy downloads the new installer and `SHA256SUMS` from this
+project's GitHub releases, keeps the installer only if its SHA-256 is listed there and it is signed by the same
+publisher as the copy you are running, and starts it when you press Install; if that cannot be done, your browser
+downloads it. sm2port installs nothing without that press. **Report a problem** only opens GitHub's bug form in your browser, filled in for you to read and send
 yourself.
 
 ## Supporting the project
