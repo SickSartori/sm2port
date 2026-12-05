@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- **The game no longer quits at start when its hard disk file cannot be opened** (mc3port issue 42): when another
+  program holds `Partition0.raw` (cloud sync of the Documents folder, an antivirus) or it is read-only, sm2port waits a
+  moment and then uses an empty one for that session. The log says which Windows error it was.
 - **A press of Start or Back no longer lost now and then** (mc3port issue 35): 0.2.3 covered quick taps, but a press a
   little longer than the moment sm2port waits to tell it from Back+Start reached the game for a few milliseconds only,
   and the game could miss it. A press of any length now reaches the game.
