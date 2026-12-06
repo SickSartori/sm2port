@@ -39,6 +39,11 @@
   and brought it back over a fifth of a second. The effects now have a limiter of their own, and the songs, the
   voices and the films' sound do not go through it. The loudest peaks of the effects are a little softer than
   before, to leave the music room.
+- **A stray word in the GPU's commands no longer stops the game** (found in mc3port, issue 47, where the game stopped
+  with "GPU generated an error"; Spider-Man 2 has the same Direct3D code and no such report yet): the game stops with
+  that error when a software method of a kind it has no code for reaches it, which it never sends itself, so the
+  port's reading of the commands would have been out of step. Such a method is now skipped, and `sm2port.log` says where
+  the GPU was reading and the words around it. This is a safeguard, not a fix: the cause is not found yet.
 
 ## 0.2.3 (2026-12-02)
 
