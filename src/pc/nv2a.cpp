@@ -891,6 +891,52 @@ void gpu_thread() {
 // Read by the menus' thread (nv2a_full_screen), changed only by the window thread.
 std::atomic<bool> g_full_screen{false};
 
+// Where the window was left (screen pixels; settings window_*), kept for the next start.
+bool g_sizing = false;  // inside the move and size loop of the window thread: saved when it ends
+
+// A rectangle the window can be shown at: on a monitor that is still connected (the one it covers most), and no
+// larger than that monitor's work area (the last size may be of a bigger screen). With `rescue`, a rectangle on none
+// goes to the primary.
+bool fit_to_monitor(RECT& r, bool rescue) {
+    HMONITOR monitor = MonitorFromRect(&r, rescue ? MONITOR_DEFAULTTOPRIMARY : MONITOR_DEFAULTTONULL);
+    MONITORINFO info{sizeof(MONITORINFO)};
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
+    const RECT& work = info.rcWork;
+    const LONG width = std::min<LONG>(r.right - r.left, work.right - work.left);
+    const LONG height = std::min<LONG>(r.bottom - r.top, work.bottom - work.top);
+    r.left = std::clamp<LONG>(r.left, work.left, work.right - width);
+    r.top = std::clamp<LONG>(r.top, work.top, work.bottom - height);
+    r.right = r.left + width;
+    r.bottom = r.top + height;
+    return true;
+}
+
+void save_window_place(HWND window) {
+    if ((GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION || !IsWindowVisible(window) || IsIconic(window)) return;
+    const bool maximized = IsZoomed(window) != 0;  // then the normal rectangle stays as it was saved
+    RECT r{};
+    if (!maximized && GetWindowRect(window, &r)) {
+        const float place[] = {static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right - r.left),
+                               static_cast<float>(r.bottom - r.top)};
+        static const char* const keys[] = {"window_left", "window_top", "window_width", "window_height"};
+        for (int i = 0; i < 4; ++i) {
+            if (setting(keys[i]) != place[i]) setting_save(keys[i], place[i]);
+        }
+    }
+    if ((setting("window_maximized") != 0) != maximized) setting_save("window_maximized", maximized ? 1.0f : 0.0f);
+}
+
+// A monitor was unplugged or its resolution lowered: the window goes back where it can be seen, and fits.
+void keep_window_on_screen(HWND window) {
+    RECT now{};
+    if (g_full_screen || IsIconic(window) || IsZoomed(window) || !GetWindowRect(window, &now)) return;
+    RECT fitted = now;
+    if (fit_to_monitor(fitted, true) && !EqualRect(&now, &fitted)) {
+        SetWindowPos(window, nullptr, fitted.left, fitted.top, fitted.right - fitted.left, fitted.bottom - fitted.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 void toggle_full_screen(HWND window) {
     const bool full_screen = g_full_screen;
     static WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
@@ -900,8 +946,9 @@ void toggle_full_screen(HWND window) {
             !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
             return;
         }
-        // Back to a normal window, even if this one was not shown yet (at start) or was minimized.
-        if (placement.showCmd != SW_SHOWMAXIMIZED) placement.showCmd = SW_SHOWNORMAL;
+        save_window_place(window);
+        // Back to a normal window, even if this one was not shown yet (at start) or was minimized; maximized if it was.
+        placement.showCmd = IsZoomed(window) || (!IsWindowVisible(window) && setting("window_maximized") != 0) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
         SetWindowLongW(window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         const RECT& area = monitor.rcMonitor;
         SetWindowPos(window, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
@@ -913,6 +960,7 @@ void toggle_full_screen(HWND window) {
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }
     g_full_screen = !full_screen;
+    if (!g_full_screen) keep_window_on_screen(window);  // its monitor may be gone since
     // The mode is the player's choice for the next start too, however it was changed (the menu already saves it).
     if ((setting("fullscreen") != 0) != g_full_screen) setting_save("fullscreen", g_full_screen ? 1.0f : 0.0f);
 }
@@ -945,7 +993,18 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         SetCursor(nullptr);
         return TRUE;
     }
-    if (message == WM_DISPLAYCHANGE && g_full_screen) cover_monitor(window);
+    if (message == WM_DISPLAYCHANGE) {
+        if (g_full_screen) cover_monitor(window);
+        else keep_window_on_screen(window);
+    }
+    if (message == WM_ENTERSIZEMOVE) {
+        g_sizing = true;
+    } else if (message == WM_EXITSIZEMOVE) {
+        g_sizing = false;
+        save_window_place(window);
+    } else if (message == WM_SIZE && !g_sizing && (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
+        save_window_place(window);
+    }
     if (message == WM_INPUT) {  // the mouse's movement, without moving the cursor (mouse look, input_hle.cpp)
         RAWINPUT input{};
         UINT size = sizeof(input);
@@ -1015,10 +1074,17 @@ void window_thread(HANDLE ready) {
     height = std::min<LONG>(height, static_cast<LONG>((work.right - work.left) * 95 / 100 / renderer_aspect()));
     RECT rect{0, 0, static_cast<LONG>(height * renderer_aspect()), height};
     AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-    const int width = rect.right - rect.left, height_with_frame = rect.bottom - rect.top;  // centred in the work area
+    int width = rect.right - rect.left, height_with_frame = rect.bottom - rect.top;
+    int left = work.left + std::max<LONG>(0, (work.right - work.left - width) / 2);  // centred in the work area
+    int top = work.top + std::max<LONG>(0, (work.bottom - work.top - height_with_frame) / 2);
+    // Where the player left it last time, if that is still on a monitor.
+    RECT saved{static_cast<LONG>(setting("window_left")), static_cast<LONG>(setting("window_top")), 0, 0};
+    saved.right = saved.left + static_cast<LONG>(setting("window_width"));
+    saved.bottom = saved.top + static_cast<LONG>(setting("window_height"));
+    const bool restored = setting("window_width") >= 320 && setting("window_height") >= 240 && fit_to_monitor(saved, false);
+    if (restored) left = saved.left, top = saved.top, width = saved.right - saved.left, height_with_frame = saved.bottom - saved.top;
     g_window = CreateWindowW(L"sm2port", L"Spider-Man 2", WS_OVERLAPPEDWINDOW,
-                             work.left + std::max<LONG>(0, (work.right - work.left - width) / 2),
-                             work.top + std::max<LONG>(0, (work.bottom - work.top - height_with_frame) / 2), width,
+                             left, top, width,
                              height_with_frame, nullptr, nullptr, window_class.hInstance, nullptr);
     // A dark title bar (Windows 10 and 11), black on Windows 11 like the bars around the picture; set before the
     // window shows, so that it never flashes light.
@@ -1031,7 +1097,7 @@ void window_thread(HANDLE ready) {
     g_mouse_moved_at = GetTickCount64();
     // Straight to full screen when the setting says so, without the framed window showing first.
     if (setting("fullscreen") != 0) toggle_full_screen(g_window);
-    if (!g_full_screen) ShowWindow(g_window, SW_SHOW);
+    if (!g_full_screen) ShowWindow(g_window, restored && setting("window_maximized") != 0 ? SW_SHOWMAXIMIZED : SW_SHOW);
     SetEvent(ready);
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
