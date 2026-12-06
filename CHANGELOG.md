@@ -26,6 +26,11 @@
   longer than the moment sm2port waits to tell it from Back+Start reached the game for a few milliseconds only, and
   one let go while the game was busy could be over before it looked. The press now waits for the game to read
   it, for up to a second.
+- **Loud moments no longer make the music jump and the volume pump** (found in mc3port): when many effects play at
+  once they add up to several times full scale, and the one limiter on the whole mix took the music down with them
+  and brought it back over a fifth of a second. The effects now have a limiter of their own, and the songs, the
+  voices and the films' sound do not go through it. The loudest peaks of the effects are a little softer than
+  before, to leave the music room.
 
 ## 0.2.3 (2026-12-02)
 
