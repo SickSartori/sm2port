@@ -900,10 +900,12 @@ void toggle_full_screen(HWND window) {
             !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
             return;
         }
+        // Back to a normal window, even if this one was not shown yet (at start) or was minimized.
+        if (placement.showCmd != SW_SHOWMAXIMIZED) placement.showCmd = SW_SHOWNORMAL;
         SetWindowLongW(window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         const RECT& area = monitor.rcMonitor;
         SetWindowPos(window, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
-                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     } else {
         SetWindowLongW(window, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         SetWindowPlacement(window, &placement);
@@ -911,6 +913,19 @@ void toggle_full_screen(HWND window) {
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }
     g_full_screen = !full_screen;
+    // The mode is the player's choice for the next start too, however it was changed (the menu already saves it).
+    if ((setting("fullscreen") != 0) != g_full_screen) setting_save("fullscreen", g_full_screen ? 1.0f : 0.0f);
+}
+
+// The monitor's resolution or arrangement changed while in full screen: cover the window's monitor as it is now.
+void cover_monitor(HWND window) {
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    RECT now{};
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor) || !GetWindowRect(window, &now)) return;
+    const RECT& area = monitor.rcMonitor;
+    if (!EqualRect(&area, &now)) {
+        SetWindowPos(window, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOOWNERZORDER);
+    }
 }
 
 std::atomic<WindowHook> g_window_hook{nullptr};  // nv2a_set_window_hook
@@ -930,6 +945,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         SetCursor(nullptr);
         return TRUE;
     }
+    if (message == WM_DISPLAYCHANGE && g_full_screen) cover_monitor(window);
     if (message == WM_INPUT) {  // the mouse's movement, without moving the cursor (mouse look, input_hle.cpp)
         RAWINPUT input{};
         UINT size = sizeof(input);
@@ -1013,8 +1029,9 @@ void window_thread(HANDLE ready) {
     const RAWINPUTDEVICE mouse{0x01, 0x02, 0, g_window};  // generic desktop, mouse: WM_INPUT while in front
     RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
     g_mouse_moved_at = GetTickCount64();
-    ShowWindow(g_window, SW_SHOW);
+    // Straight to full screen when the setting says so, without the framed window showing first.
     if (setting("fullscreen") != 0) toggle_full_screen(g_window);
+    if (!g_full_screen) ShowWindow(g_window, SW_SHOW);
     SetEvent(ready);
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {

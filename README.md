@@ -160,7 +160,7 @@ keyboard and the mouse are controller 1; every key can be changed on the same pa
 | PC key | Action |
 |---|---|
 | F1 (controller: Back+Start) | in-game menu: settings, controls, resume, exit; the game pauses meanwhile |
-| F11 or Alt+Enter | full screen (without a border, so Alt+Tab is instant) on and off |
+| F11 or Alt+Enter | full screen (without a border, so Alt+Tab is instant) on and off; the mode is kept for the next start |
 | F10 | modern effects on and off |
 | F7 | HUD hidden and shown again (for photos and videos) |
 
