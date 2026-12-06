@@ -17,6 +17,14 @@
   program, and starts it when you press Install. If that cannot be done, your browser downloads it as before. The
   portable and Linux packages are updated as before. It shows from the update after this one.
 
+### Improved
+
+- **Enlarging the pictures (setting `sharp_2d`) takes about a third of the time** (found in mc3port, where a picture
+  redrawn every few seconds kept the enlarging thread busy): the enlarged pictures are the same but for one level of
+  255 in some values, where a calculation fell exactly between two.
+- **The graphics thread no longer reads the clock and does an atomic exchange for every draw** (a check for the debug
+  window that is nearly always off).
+
 ### Fixed
 
 - **The game no longer quits at start when its hard disk file cannot be opened** (mc3port issue 42): when another
