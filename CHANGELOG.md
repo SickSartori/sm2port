@@ -33,6 +33,8 @@
   255 in some values, where a calculation fell exactly between two.
 - **The graphics thread no longer reads the clock and does an atomic exchange for every draw** (a check for the debug
   window that is nearly always off).
+- **The shader constants are queued for the drawing thread only when the game changed them** (found in mc3port, xport
+  0.2.25): each draw copied them again, almost always the same as the draw before.
 
 ### Fixed
 
