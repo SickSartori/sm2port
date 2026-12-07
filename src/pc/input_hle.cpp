@@ -284,10 +284,9 @@ void mouse_look(XboxGamepad& pad) {
     if (dy) pad.thumb_ry = mouse_skip_dead_zone(pad.thumb_ry, dead_zone);
 }
 
-// Controller 1 without a pad: the keyboard and mouse (only while the game window is in front) and the test script.
-bool virtual_pad(XboxGamepad& pad) {
-    pad = {};
-    apply_script(pad, 0);
+// The keyboard on controller 1, only while the game window is in front: added to a pad's state when one is connected
+// (found in mc3port, issue 48: a connected pad, even one not used, made the keyboard do nothing).
+void add_keyboard(XboxGamepad& pad) {
     if (game_has_focus()) {
         const auto down = [](PadInput input) { return key(bound_key(input)); };
         if (down(PadInput::kDpadUp)) pad.buttons |= kDpadUp;
@@ -319,6 +318,13 @@ bool virtual_pad(XboxGamepad& pad) {
         if (down(PadInput::kGrab)) pad.analog[kAnalogB] = pad.analog[kAnalogY] = 255;
         if (down(PadInput::kWebZip)) pad.analog[kAnalogLeftTrigger] = pad.analog[kAnalogRightTrigger] = 255;
     }
+}
+
+// Controller 1 without a pad: the keyboard, the mouse and the test script.
+bool virtual_pad(XboxGamepad& pad) {
+    pad = {};
+    apply_script(pad, 0);
+    add_keyboard(pad);
     return true;  // controller 1 is always there (the mouse is added in XInputGetState)
 }
 
@@ -394,6 +400,7 @@ bool read_host(uint32_t index, XboxGamepad& pad) {
         if (g_host_connected[index]) {
             pad = from_xinput(state.Gamepad);
             apply_script(pad, index);
+            if (index == 0) add_keyboard(pad);
             return true;
         }
     }

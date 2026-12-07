@@ -45,6 +45,9 @@
   longer than the moment sm2port waits to tell it from Back+Start reached the game for a few milliseconds only, and
   one let go while the game was busy could be over before it looked. The press now waits for the game to read
   it, for up to a second.
+- **The keyboard works with a controller connected** (found in mc3port, issue 48): it was controller 1 only while no
+  controller was there, so a pad left plugged in made the keyboard do nothing. Keys and controller 1 now work
+  together; the mouse still steers the camera only without a controller.
 - **Loud moments no longer make the music jump and the volume pump** (found in mc3port): when many effects play at
   once they add up to several times full scale, and the one limiter on the whole mix took the music down with them
   and brought it back over a fifth of a second. The effects now have a limiter of their own, and the songs, the
