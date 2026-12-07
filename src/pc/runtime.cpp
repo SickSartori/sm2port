@@ -41,6 +41,7 @@
 #include "pc/keyboard_bindings.h"
 #include "pc/launcher_ui.h"
 #include "pc/log.h"
+#include "pc/nic.h"
 #include "pc/nv2a.h"
 #include "pc/other_saves.h"
 #include "pc/paths.h"
@@ -385,7 +386,8 @@ void map_kernel_image_header() {
 }
 
 // MCPX devices the port does not emulate. DirectSound is replaced (dsound_hle.cpp), but its hardware stays
-// mapped as plain memory for any leftover access; the network stack sees an adapter without a link.
+// mapped as plain memory for any leftover access. The network controller is nic.cpp's: with system_link off it is plain
+// memory too, and the network stack sees an adapter without a link.
 void map_audio_placeholder() {
     struct Region {
         uint32_t base;
@@ -394,8 +396,8 @@ void map_audio_placeholder() {
     constexpr Region kRegions[] = {
         {0xFE800000, 0x80000},  // APU
         {0xFEC00000, 0x1000},   // AC97
-        {0xFEF00000, 0x1000},   // network controller: the port is offline, the network stack only initialises
     };
+    nic_map_registers();
     for (const Region& region : kRegions) {
         if (!VirtualAlloc(reinterpret_cast<void*>(static_cast<uintptr_t>(region.base)), region.size,
                           MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
@@ -440,6 +442,11 @@ LONG WINAPI on_first_chance_exception(EXCEPTION_POINTERS* info) {
         info->ExceptionRecord->ExceptionInformation[1] == 0xFFFFFFFF &&
         emulate_privileged_instruction(info->ContextRecord)) {
         profile_privileged_instruction();
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2 &&
+        nic_handle_access_violation(info->ContextRecord,
+                                    static_cast<uint32_t>(info->ExceptionRecord->ExceptionInformation[1]))) {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2 &&

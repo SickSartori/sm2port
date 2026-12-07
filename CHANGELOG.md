@@ -2,6 +2,15 @@
 
 ## 0.2.4
 
+### Added
+
+- **System Link's network card, experimental and off by default** (setting `system_link = 1`; found in mc3port, where
+  two copies on one PC listed, hosted and joined a match): the game's own network driver has a card to talk to, its
+  frames travelling in UDP on your local network, or, with `system_link_transport = 1`, to a tunnel program such as
+  XLink Kai (`system_link_remote`, `system_link_local`). With `system_link = 0` nothing is opened on the network and
+  the game behaves as before. Not tried with Spider-Man 2 beyond starting it with the setting on and off: in its
+  first minute it did not use the card.
+
 ### Changed
 
 - **The window remembers where it was and how big**, and whether it was maximized: at the next start it opens there
