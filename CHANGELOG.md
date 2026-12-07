@@ -21,6 +21,11 @@
   GPU thread for each draw): its vertices go from the game's memory straight into the queue for the thread that
   draws, one copy instead of two, and its matrices, lights and vertex-program values are copied only when they
   changed. In Spider-Man 2 tried swinging through the city for two minutes; not measured there.
+- **The drawing thread no longer keeps a processor core busy while it waits for work** (found in mc3port, xport
+  0.2.34): it now sleeps sooner and is woken in batches, when it has a processor core of its own (from three cores
+  up). Measured alternating both while swinging through the city on a laptop (i7-1360P): half the processor cycles on
+  that thread; the graphics thread waits about 5 ms a second longer for it (half a percent of its time). With two
+  cores and four threads it waits as before.
 - **The window remembers where it was and how big**, and whether it was maximized: at the next start it opens there
   (settings `window_left`, `window_top`, `window_width`, `window_height`, `window_maximized`). If that place is on a
   monitor no longer connected, it opens centred as before; if it is larger than the monitor's usable area, it is
