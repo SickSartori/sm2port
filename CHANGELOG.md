@@ -13,6 +13,10 @@
 
 ### Changed
 
+- **Compiled shaders come with sm2port** (the `shader_cache` folder next to `sm2.exe`, 2.7 MB; found in mc3port):
+  the first swing through the city no longer compiles them while you play. In a test from a clean install, 211 draws
+  waited for a shader or were left out for a frame; with the shipped ones, none. A shader not among them is still
+  compiled in the background and kept in your own `shader_cache`.
 - **A little less work for each thing the game draws** (found in mc3port, where it measured 3 to 5% less time on the
   GPU thread for each draw): its vertices go from the game's memory straight into the queue for the thread that
   draws, one copy instead of two, and its matrices, lights and vertex-program values are copied only when they

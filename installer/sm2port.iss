@@ -85,6 +85,10 @@ Type: files; Name: "{app}\setup_choices.ini"
 ; A folder installed by 0.1.6 or earlier is not this AppId's, so it would stay behind, empty.
 Type: dirifempty; Name: "{app}"
 
+[InstallDelete]
+; The shipped compiled shaders, replaced whole: the PC's own are in Documents.
+Type: filesandordirs; Name: "{app}\shader_cache"
+
 [Files]
 Source: "{#SourceDir}\sm2.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\sm2runtime.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -95,6 +99,7 @@ Source: "{#SourceDir}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD_PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#SourceDir}\shader_cache\*"; DestDir: "{app}\shader_cache"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{cm:ShortcutName}"; Filename: "{app}\sm2.exe"

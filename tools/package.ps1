@@ -64,6 +64,10 @@ if ($From) {
 } else {
     New-Item -ItemType Directory -Force "$stage\licenses" | Out-Null
     Copy-Item build/pc-x86/Release/sm2.exe, build/pc-x86/Release/sm2runtime.dll, recomplauncher.json, README.md, CHANGELOG.md, LICENSE, THIRD_PARTY.md $stage
+    # Compiled shaders, so that the first swing through a place compiles nothing while playing (xport's renderer,
+    # shipped_shader_file). Made again from play before a release: files of shaders no longer used are only space.
+    New-Item -ItemType Directory -Force "$stage\shader_cache" | Out-Null
+    Copy-Item shader_cache/*.cso "$stage\shader_cache"
     # README.txt: the short guide (what you need, first start, where the files are), with the version filled in and
     # Windows line endings, so that Notepad shows it properly.
     $readme = ((Get-Content tools/package_readme.txt -Raw).Replace("<version>", $version) -replace "`r?`n", "`r`n")
