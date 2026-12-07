@@ -57,7 +57,9 @@
   with "GPU generated an error"; Spider-Man 2 has the same Direct3D code and no such report yet): the game stops with
   that error when a software method of a kind it has no code for reaches it, which it never sends itself, so the
   port's reading of the commands would have been out of step. Such a method is now skipped, and `sm2port.log` says where
-  the GPU was reading and the words around it. This is a safeguard, not a fix: the cause is not found yet.
+  the GPU was reading and the words around it. This is a safeguard, not a fix: the cause is not found yet. The same
+  words are now written when the commands are read out of step in another way (a call inside a call, a command the GPU
+  does not know, a jump outside the memory).
 
 ## 0.2.3 (2026-12-02)
 
