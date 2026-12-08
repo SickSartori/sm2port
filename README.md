@@ -125,6 +125,8 @@ same runtime, it should run on Linux through **Wine**. **Nobody has tried this g
   what to install if it does not), and adds the `sm2port` command and an applications menu entry. Run it again to
   update. Settings and saves are in that one folder; the script says how to remove it.
 - **Or the portable zip**: extract it and run `wine sm2.exe` from its folder.
+- **Keep `d3dcompiler_47_microsoft.dll` next to `sm2.exe`**: it is Microsoft's shader compiler, which sm2port uses
+  under Wine because Wine's own makes some shaders wrong (found in mc3port, issue 49).
 
 ## First start
 

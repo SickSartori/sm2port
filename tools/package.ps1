@@ -64,6 +64,11 @@ if ($From) {
 } else {
     New-Item -ItemType Directory -Force "$stage\licenses" | Out-Null
     Copy-Item build/pc-x86/Release/sm2.exe, build/pc-x86/Release/sm2runtime.dll, recomplauncher.json, README.md, CHANGELOG.md, LICENSE, THIRD_PARTY.md $stage
+    # Microsoft's shader compiler (Windows SDK, Redist\D3D, redistributable), under another name: sm2.exe uses it only
+    # under Wine, whose own compiler makes some shaders wrong (xport's renderer, choose_compiler; mc3port issue 49).
+    $compiler = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Redist\D3D\x86\d3dcompiler_47.dll"
+    if (-not (Test-Path $compiler)) { throw "not found: $compiler (Windows SDK)" }
+    Copy-Item $compiler "$stage\d3dcompiler_47_microsoft.dll"
     # Compiled shaders, so that the first swing through a place compiles nothing while playing (xport's renderer,
     # shipped_shader_file). Made again from play before a release: files of shaders no longer used are only space.
     New-Item -ItemType Directory -Force "$stage\shader_cache" | Out-Null
