@@ -51,6 +51,10 @@
 
 ### Fixed
 
+- **The launcher opens sooner on laptops with a dedicated graphics card asleep** (found in mc3port, 1.7 s on an RTX
+  A500): for the log, sm2port asked Windows how much of the card's memory programs may use, and that question woke the
+  card first. It is now asked aside and written to the log when the answer comes.
+
 - **Commands written over before the GPU read them** (found in mc3port, the same Direct3D: "unknown push buffer
   command" in the log and garbled drawing after a load): a wait for room in the command buffer could end on a
   wake-up meant for an earlier wait. It now also waits for its own marker. Not tried in Spider-Man 2 beyond building.
