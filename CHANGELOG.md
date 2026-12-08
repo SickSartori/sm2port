@@ -51,6 +51,10 @@
 
 ### Fixed
 
+- **Commands written over before the GPU read them** (found in mc3port, the same Direct3D: "unknown push buffer
+  command" in the log and garbled drawing after a load): a wait for room in the command buffer could end on a
+  wake-up meant for an earlier wait. It now also waits for its own marker. Not tried in Spider-Man 2 beyond building.
+
 - **The game no longer quits at start when its hard disk file cannot be opened** (mc3port issue 42): when another
   program holds `Partition0.raw` (cloud sync of the Documents folder, an antivirus) or it is read-only, sm2port waits a
   moment and then uses an empty one for that session. The log says which Windows error it was.
