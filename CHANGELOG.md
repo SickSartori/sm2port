@@ -11,7 +11,19 @@
   the game behaves as before. Not tried with Spider-Man 2 beyond starting it with the setting on and off: in its
   first minute it did not use the card.
 
+- **Automatic setup in the launcher** (found in mc3port): at the first start, and with Apply in Settings > Display,
+  the launcher fits the settings to the screen its window is on and to the graphics card the game draws with: the
+  internal resolution of the screen (720p on integrated graphics), its shape when wider than 16:9, 120 fps on a screen
+  of 120 Hz or more with a card of its own, the sharp textures with 4 GB of video memory or more. A line says what it
+  found and what it set; the quality preset and the rest stay as you left them.
+
 ### Changed
+
+- **The launcher's choices follow your PC** (found in mc3port): the internal resolution list goes up to your screen's
+  lines, with one more marked "supersampling" on a card of its own; the third shape is offered only on a screen wider
+  than 16:9, named as that screen is (21:9 or 32:9); the frame rate row says how many Hz your screen runs at and what
+  suits it. A choice made before stays in the list. The Play page has a "Your PC" card (graphics card, its memory,
+  the screen) with Edit to the automatic setup, and the sliders show how far along they are.
 
 - **Compiled shaders come with sm2port** (the `shader_cache` folder next to `sm2.exe`, 2.7 MB; found in mc3port):
   the first swing through the city no longer compiles them while you play. In a test from a clean install, 211 draws

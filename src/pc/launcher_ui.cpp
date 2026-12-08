@@ -2,7 +2,7 @@
 
 #include <d3d11.h>
 #include <d3dcompiler.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
 #include <shellapi.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -109,6 +109,7 @@ struct Texts {
         *profile_quality, *profile_balanced, *profile_performance;
     const char *rumble, *rumble_sub;
     const char *gamma, *gamma_sub, *brightness, *brightness_sub;
+    const char *auto_config, *auto_apply, *auto_done, *sharp_short, *fps_screen, *supersampling, *your_pc;
 };
 
 const Texts kEnglish = {
@@ -187,6 +188,8 @@ const Texts kEnglish = {
     "Controller rumble", "How strongly the controllers rumble: 100% is the game's own, 0 turns it off",
     "Gamma", "The 3D scene only, with the modern effects on or off: more is lighter", "Brightness",
     "The 3D scene only: more lifts the dark parts, less darkens it",
+    "Automatic setup", "Apply", "Set for this PC: %s", "sharp textures", "Your screen runs at %d Hz: %d recommended",
+    "supersampling", "Your PC",
 };
 
 const Texts kItalian = {
@@ -270,6 +273,8 @@ const Texts kItalian = {
     "Vibrazione del controller", "Quanto vibrano i controller: 100% \xC3\xA8 quella del gioco, 0 la spegne",
     "Gamma", "Solo la scena 3D, con gli effetti moderni accesi o spenti: di pi\xC3\xB9 \xC3\xA8 pi\xC3\xB9 chiaro", "Luminosit\xC3\xA0",
     "Solo la scena 3D: di pi\xC3\xB9 schiarisce le parti scure, di meno scurisce",
+    "Configurazione automatica", "Applica", "Impostato per questo PC: %s", "texture nitide",
+    "Il tuo schermo va a %d Hz: consigliati %d", "supersampling", "Il tuo PC",
 };
 
 // Portuguese (Brazil). The game itself has no Portuguese: its own menus stay in English.
@@ -350,6 +355,8 @@ const Texts kPortuguese = {
     "Vibração do controle", "O quanto os controles vibram: 100% é a do próprio jogo, 0 desliga",
     "Gama", "Só a cena 3D, com os efeitos modernos ligados ou desligados: mais é mais claro", "Brilho",
     "Só a cena 3D: mais clareia as partes escuras, menos escurece",
+    "Configuração automática", "Aplicar", "Ajustado para este PC: %s", "texturas nítidas",
+    "Sua tela vai a %d Hz: recomendado %d", "supersampling", "Seu PC",
 };
 
 const Texts kSpanish = {
@@ -429,6 +436,8 @@ const Texts kSpanish = {
     "Vibración del mando", "Cuánto vibran los mandos: 100% es la del propio juego, 0 la apaga",
     "Gamma", "Solo la escena 3D, con los efectos modernos activados o no: más es más claro", "Brillo",
     "Solo la escena 3D: más aclara las partes oscuras, menos oscurece",
+    "Configuración automática", "Aplicar", "Ajustado para este PC: %s", "texturas nítidas",
+    "Tu pantalla va a %d Hz: se recomiendan %d", "supersampling", "Tu PC",
 };
 
 // The launcher's language: Windows', or SM2_LAUNCHER_LANGUAGE=en|it|pt|es for test screenshots.
@@ -710,6 +719,49 @@ struct BackgroundConstants {
 
 // --- the launcher ---
 
+// What the launcher fits the settings to: the monitor its window is on and the graphics card the game draws with (the
+// high-performance one, as renderer_d3d11.cpp picks it).
+struct SystemInfo {
+    int width = 0, height = 0, hz = 0;
+    std::string gpu;
+    uint64_t video_memory = 0;  // the card's own memory; an integrated chip has little or none
+    bool dedicated = false;
+};
+
+SystemInfo detect_system(HWND window) {
+    SystemInfo pc;
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+            pc.width = static_cast<int>(mode.dmPelsWidth);
+            pc.height = static_cast<int>(mode.dmPelsHeight);
+            pc.hz = static_cast<int>(mode.dmDisplayFrequency);
+        }
+    }
+    ComPtr<IDXGIFactory6> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
+        SUCCEEDED(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)))) {
+        DXGI_ADAPTER_DESC1 desc{};
+        adapter->GetDesc1(&desc);
+        char name[128] = {};
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
+        pc.gpu = name;
+        pc.video_memory = desc.DedicatedVideoMemory;
+        pc.dedicated = desc.DedicatedVideoMemory >= (1ull << 30);
+    }
+    log_line("launcher: %s, %llu MB of its own; screen %dx%d at %d Hz", pc.gpu.c_str(),
+             static_cast<unsigned long long>(pc.video_memory >> 20), pc.width, pc.height, pc.hz);
+    return pc;
+}
+
+// Wider than 16:9 (21:9, 32:9), with room for a few pixels; and that shape's name.
+bool wider_than_16_9(const SystemInfo& pc) { return pc.height > 0 && pc.width * 9 > pc.height * 16 + pc.height / 2; }
+const char* wide_name(const SystemInfo& pc) { return pc.height > 0 && pc.width >= pc.height * 3 ? "32:9" : "21:9"; }
+
 class Launcher {
 public:
     Launcher(HWND window, const std::filesystem::path& exe_directory, bool in_game = false)
@@ -813,6 +865,9 @@ private:
     void steps(int current, int total);
 
     void page_play();
+    bool button_row(const char* heading, const char* detail, const char* label, const char* id);
+    std::string apply_auto();
+    void aspect_row(bool restart);
     void page_settings();
     void page_controls();
     void page_about();
@@ -899,6 +954,8 @@ private:
     bool hover_armed_ = false;
     int cancel_frame_ = -1;               // the frame a rebinding was cancelled on: B does nothing else then
     bool wizard_ = false;
+    SystemInfo system_;
+    std::string system_line_, auto_line_;  // what was found; what the Apply button set
     bool move_prompt_ = false;  // the page offering to move an earlier version's files, before all else
     // The page offering to copy the saves found in another folder (other_saves.h), before the game can start.
     std::optional<OtherSaves> other_saves_;
@@ -1449,6 +1506,7 @@ bool Launcher::value_slider(const char* id, float* value, float minimum, float m
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(), size = measure(body_bold_, font_size, label);
     const float grab = ImGui::GetStyle().GrabMinSize, t = std::clamp((*value - minimum) / (maximum - minimum), 0.0f, 1.0f);
     const float centre = a.x + 2 + grab / 2 + t * (b.x - a.x - 4 - grab);  // ImGui's grab, 2 px in from the frame
+    list_->AddRectFilled(ImVec2(a.x + 2, a.y + 2), ImVec2(centre, b.y - 2), fade(kRed, 0.22f));
     const float x = t < 0.5f ? centre + grab / 2 + px(8) : centre - grab / 2 - px(8) - size.x;
     text(body_bold_, font_size, ImVec2(x, a.y + (b.y - a.y - size.y) / 2), kInk, label);
     return changed;
@@ -1860,6 +1918,55 @@ void Launcher::other_saves_done(const char* answer) {
     if (questions_only_ && disc_) play_ = done_ = true;
 }
 
+// The settings a PC like this one gets at the first start and from the Apply button, and a line saying which: the
+// screen's resolution (720p on an integrated chip), its shape when wider than 16:9, 120 fps on a screen of 120 Hz with
+// a card of its own, the sharp textures with 4 GB of its own memory. The rest stays as the player or the preset set it.
+std::string Launcher::apply_auto() {
+    const SystemInfo& pc = system_;
+    if (pc.height <= 0) return {};
+    const bool wide = wider_than_16_9(pc), integrated = !pc.dedicated && pc.height > 720;
+    const int rate = pc.dedicated && pc.hz >= 119 ? 120 : 60;
+    const bool sharp = pc.video_memory >= (4ull << 30);
+    set_setting("render_scale", integrated ? 1.5f : 0);
+    set_setting("widescreen", wide ? 2.0f : 1.0f);
+    set_setting("frame_rate", static_cast<float>(rate));
+    set_setting("sharp_textures", sharp ? 1.0f : 0);
+    char chosen[128], line[192];
+    std::snprintf(chosen, sizeof(chosen), "%dp \xC2\xB7 %s \xC2\xB7 %d fps%s%s", integrated ? 720 : pc.height,
+                  wide ? wide_name(pc) : "16:9", rate, sharp ? " \xC2\xB7 " : "", sharp ? T().sharp_short : "");
+    log_line("launcher: automatic setup: %s", chosen);
+    std::snprintf(line, sizeof(line), T().auto_done, chosen);
+    return line;
+}
+
+// A row as in Settings: heading and detail on the left, the button (if any) flush right, the whole row lit when
+// selected.
+bool Launcher::button_row(const char* heading, const char* detail, const char* label, const char* id) {
+    row(heading, detail, false, 170);
+    const float top = origin_.y + cursor_;
+    bool pressed = false;
+    if (label) {
+        const float x = origin_.x + panel_width_ - measure(body_bold_, px(18), label).x - px(28);
+        pressed = small_button(label, ImVec2(x, top + px(6)), id);
+    }
+    focus_frame(ImVec2(origin_.x - px(24), top), ImVec2(origin_.x + panel_width_ + px(14), top + px(52) + row_extra_));
+    cursor_ += px(58) + row_extra_;
+    row_extra_ = 0;
+    list_->AddLine(ImVec2(origin_.x, origin_.y + cursor_ - px(6)), ImVec2(origin_.x + panel_width_, origin_.y + cursor_ - px(6)),
+                   fade(IM_COL32(255, 255, 255, 16)));
+    return pressed;
+}
+
+// The picture's shape: the third only on a screen wider than 16:9 (or when already chosen), named as that screen is.
+void Launcher::aspect_row(bool restart) {
+    const Texts& t = T();
+    row(t.aspect, t.aspect_sub, restart);
+    const bool wide = wider_than_16_9(system_) || setting("widescreen") >= 2;
+    const char* aspects[] = {"4:3", "16:9", wider_than_16_9(system_) ? wide_name(system_) : "21:9"};
+    int aspect = std::clamp(static_cast<int>(setting("widescreen")), 0, wide ? 2 : 1);
+    if (segmented("##aspect", aspects, wide ? 3 : 2, &aspect)) set_setting("widescreen", static_cast<float>(aspect));
+}
+
 void Launcher::page_play() {
     const Texts& t = T();
     title(t.ready);
@@ -1881,6 +1988,11 @@ void Launcher::page_play() {
                   setting("frame_rate") >= 120 ? 120.0f : setting("frame_rate") >= 60 ? 60.0f : 30.0f, t.quality, quality);
     if (status(true, summary, setting("effects") != 0 ? t.effects_sub : t.effects, t.edit, "##edit")) {
         page_ = Page::kSettings;
+        page_since_ = static_cast<float>(ImGui::GetTime());
+    }
+    if (!system_line_.empty() && status(true, t.your_pc, system_line_.c_str(), t.edit, "##pc")) {
+        page_ = Page::kSettings;
+        settings_tab_ = 1;  // where the automatic setup is
         page_since_ = static_cast<float>(ImGui::GetTime());
     }
     cursor_ = std::max(cursor_, view_bottom_ - origin_.y - px(130));  // Play at the foot of the column
@@ -1947,10 +2059,11 @@ void Launcher::page_settings() {
             gamepad_set_rumble_scale(setting("rumble") / 100.0f);  // in the game, from its next request
         }
     } else if (settings_tab_ == 1) {
-        row(t.aspect, t.aspect_sub, true);
-        const char* aspects[] = {"4:3", "16:9", "21:9"};
-        int aspect = std::clamp(static_cast<int>(setting("widescreen")), 0, 2);
-        if (segmented("##aspect", aspects, 3, &aspect)) set_setting("widescreen", static_cast<float>(aspect));
+        if (system_.height > 0 &&
+            button_row(t.auto_config, auto_line_.empty() ? system_line_.c_str() : auto_line_.c_str(), t.auto_apply, "##auto")) {
+            auto_line_ = apply_auto();
+        }
+        aspect_row(true);
         row(t.field_of_view, t.field_of_view_sub);
         float view = setting("field_of_view");
         if (slider("##field_of_view", &view, 75, 130, "%.0f%%")) set_setting("field_of_view", std::round(view));
@@ -1962,7 +2075,9 @@ void Launcher::page_settings() {
             nv2a_set_full_screen(mode != 0);
         }
         const char* toggle[] = {t.off, t.on};
-        row(t.fps, t.fps_sub, true);
+        char fps_detail[128];
+        if (system_.hz > 0) std::snprintf(fps_detail, sizeof(fps_detail), t.fps_screen, system_.hz, system_.hz >= 119 ? 120 : 60);
+        row(t.fps, system_.hz > 0 ? fps_detail : t.fps_sub, true);
         const char* rates[] = {"30", "60", "120"};
         static const float kRates[] = {30, 60, 120};
         int rate = setting("frame_rate") >= 120 ? 2 : setting("frame_rate") >= 60 ? 1 : 0;
@@ -2001,17 +2116,26 @@ void Launcher::page_settings() {
             row(t.scale, t.scale_sub, true);
             char screen_lines[16];
             std::snprintf(screen_lines, sizeof(screen_lines), "%ldp", screen);
-            char labels[kResolutionCount][32];
+            // Up to the screen's lines, and one more, as supersampling, on a card of its own; the current choice stays.
+            const int chosen = resolution_index(setting("render_scale"));
+            const long lines_on_screen = system_.height > 0 ? system_.height : screen;
+            char labels[kResolutionCount][48];
             const char* names[kResolutionCount];
+            int shown[kResolutionCount], count = 0, current = 0;
+            bool above = false;
             for (int i = 0; i < kResolutionCount; ++i) {
-                std::snprintf(labels[i], sizeof(labels[i]), "%s \xC2\xB7 %s", kResolutions[i].name,
-                              kResolutions[i].lines ? kResolutions[i].lines : screen_lines);
-                names[i] = labels[i];
+                const bool fits = kResolutions[i].scale <= 0 || kResolutions[i].scale * 480 <= lines_on_screen + 8;
+                const bool super = !fits && system_.dedicated && !above;
+                if (!fits && !super && i != chosen) continue;
+                above |= !fits;
+                std::snprintf(labels[count], sizeof(labels[count]), "%s \xC2\xB7 %s%s%s", kResolutions[i].name,
+                              kResolutions[i].lines ? kResolutions[i].lines : screen_lines, super ? " \xC2\xB7 " : "",
+                              super ? t.supersampling : "");
+                names[count] = labels[count];
+                if (i == chosen) current = count;
+                shown[count++] = i;
             }
-            int resolution = resolution_index(setting("render_scale"));
-            if (combo("##scale", names, kResolutionCount, &resolution)) {
-                set_setting("render_scale", kResolutions[resolution].scale);
-            }
+            if (combo("##scale", names, count, &current)) set_setting("render_scale", kResolutions[shown[current]].scale);
         }
         row(t.anisotropy, nullptr);  // applies at once (xport 0.2.13)
         const char* levels[] = {"1x", "4x", "8x", "16x"};
@@ -2560,10 +2684,7 @@ void Launcher::page_wizard() {
         const char* qualities[] = {t.original, t.balanced, t.high};
         int preset = quality_preset();
         if (segmented("##quality", qualities, 3, &preset)) apply_quality(preset);
-        row(t.aspect, t.aspect_sub);
-        const char* aspects[] = {"4:3", "16:9", "21:9"};
-        int aspect = std::clamp(static_cast<int>(setting("widescreen")), 0, 2);
-        if (segmented("##aspect", aspects, 3, &aspect)) set_setting("widescreen", static_cast<float>(aspect));
+        aspect_row(false);
         row(t.fps, t.fps_sub, true);
         const char* rates[] = {"30", "60", "120"};
         static const float kRates[] = {30, 60, 120};
@@ -3658,6 +3779,15 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
         return open_game_disc(exe_directory_);
     }
     nv2a_set_window_hook(window_hook);
+    system_ = detect_system(window_);
+    if (system_.height > 0) {
+        char line[192];
+        std::snprintf(line, sizeof(line), "%s \xC2\xB7 %llu GB \xC2\xB7 %dx%d \xC2\xB7 %d Hz", system_.gpu.c_str(),
+                      static_cast<unsigned long long>((system_.video_memory + (1ull << 29)) >> 30), system_.width,
+                      system_.height, system_.hz);
+        system_line_ = line;
+    }
+    if (settings_file_new()) apply_auto();  // a first start: fitted to this PC
     disc_ = find_game_disc(exe_directory_, disc_problem_);
     move_prompt_ = old_data_in_use();
     other_saves_ = pending_other_saves();
@@ -3674,6 +3804,8 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
     if (GetEnvironmentVariableA("SM2_LAUNCHER_PAGE", page, sizeof(page)) && !wizard_) {
         page_ = !std::strcmp(page, "settings") ? Page::kSettings : !std::strcmp(page, "controls") ? Page::kControls
                 : !std::strcmp(page, "about") ? Page::kAbout : Page::kPlay;
+        char tab[4] = {};  // SM2_LAUNCHER_TAB=0..4: the settings tab
+        if (GetEnvironmentVariableA("SM2_LAUNCHER_TAB", tab, sizeof(tab))) settings_tab_ = std::clamp(std::atoi(tab), 0, 4);
     }
     music_ = std::make_unique<LauncherMusic>();
     log_line("launcher: open (%s)%s", disc_ ? "disc found" : "first-run guide", other_saves_ ? ", saves found in another folder" : "");
