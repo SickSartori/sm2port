@@ -63,6 +63,10 @@
 
 ### Fixed
 
+- **The launcher's problem report opens GitHub's form again** (found in mc3port, discussion 44): it filled in the system
+  from the log, where Windows' own version texts ("Microsoft® Windows®") are not written as UTF-8, and GitHub answered
+  that address with HTTP ERROR 400. They are made UTF-8 first.
+
 - **Shaders made wrong under Wine and Proton** (found in mc3port, issue 49, where car paint, films and menu text came
   out black): Wine's own shader compiler makes some of the port's shaders wrong. The packages now hold Microsoft's
   compiler, from the Windows SDK, as `d3dcompiler_47_microsoft.dll`, used only under Wine. On Windows nothing changes.
