@@ -63,6 +63,10 @@
 
 ### Fixed
 
+- **No pause at start when the window opens behind others** (found in mc3port, issue 49): with
+  `pause_in_background = 1`, a window that opened without focus (Wine under XWayland) paused the game before it was
+  ever shown. The game now pauses in the background only after its window has been in front once.
+
 - **The launcher's problem report opens GitHub's form again** (found in mc3port, discussion 44): it filled in the system
   from the log, where Windows' own version texts ("Microsoft® Windows®") are not written as UTF-8, and GitHub answered
   that address with HTTP ERROR 400. They are made UTF-8 first.
