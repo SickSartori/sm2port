@@ -181,6 +181,10 @@ RendererNarrowing narrowing(const SurfaceState& surface, float left, float right
     } else if (in_ring) {
         n.factor = narrow;
         n.anchor = ring_box.left;
+    } else if (wide_top && bottom <= 0.45f * height) {
+        // While Black Cat's chase meter is up, the top of the screen but the ring is left as the game draws it: its
+        // track is pieces of the atlas, and those beside the two faces moving along it (circles of the atlas, taken for
+        // markers) were narrowed around the faces or their own middle, with gaps in the track either side of them.
     } else if (const Box* circle = marker_under(left, right, top, bottom, width, height)) {
         n.factor = narrow;
         n.anchor = (circle->left + circle->right) / 2;
