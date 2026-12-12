@@ -456,6 +456,31 @@ void scale_field_of_view() {
     if (g_fov_constant) g_fov_degrees = g_fov_constant * std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
 }
 
+// Setting motion_blur 0: the game's full-screen motion blur (World 0x25BD10, its strength set by the scripts and by
+// Spider-Man's moves, attacks among them) starts by asking its developer option DISABLE_FULLSCREEN_BLUR (flag 86 of the
+// options read from game.ini, never set on a retail disc) and leaves when it is on. The jump taken then, jnz, becomes
+// an unconditional jmp while the setting is 0: "0F 85 rel32" and "90 E9 rel32" end at the same place, and the two bytes
+// changed are aligned, so the game's thread sees one or the other. Found in WebBug2's notes (the flag and the function).
+constexpr uint32_t kMotionBlurOption = 0x0025BA1F;  // push 56h; call option; test al,al; jnz the end
+uint8_t* g_motion_blur_jump = nullptr;
+
+void apply_motion_blur() {
+    if (!g_motion_blur_jump) return;
+    const bool off = setting("motion_blur") == 0;
+    if ((g_motion_blur_jump[0] == 0x90) == off) return;
+    *reinterpret_cast<volatile uint16_t*>(g_motion_blur_jump) = off ? 0xE990 : 0x850F;
+    log_line("HLE: the game's full-screen motion blur %s", off ? "off" : "on, as the game's");
+}
+
+void patch_motion_blur(const Xbe& xbe) {
+    if (const uint32_t address = find_address(xbe, kMotionBlurOption, {0x6A, 0x56, 0xE8, 0x2A, 0x8F, 0x04, 0x00, 0x84, 0xC0, 0x0F, 0x85})) {
+        g_motion_blur_jump = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address) + 9);
+        apply_motion_blur();
+    } else {
+        log_line("HLE: motion blur option at %08X does not match this XBE, the blur stays on", kMotionBlurOption);
+    }
+}
+
 void patch_field_of_view(const Xbe& xbe) {
     for (const uint32_t site : kFieldOfViewSites) {
         const uint32_t address = build_address(xbe, site);
@@ -554,6 +579,7 @@ void hle_frame() {
         *g_clock = g_clock_before;
     }
     scale_field_of_view();
+    apply_motion_blur();
 }
 
 uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
@@ -615,6 +641,7 @@ void apply_hle_patches(const Xbe& xbe) {
         log_line("HLE: game clock not found, no fixed time of day");
     }
     patch_field_of_view(xbe);
+    patch_motion_blur(xbe);
     patch_wide_shape(xbe);
     patch_draw_distance(xbe);
     g_kick_off_return = build_address(xbe, 0x003C424B);

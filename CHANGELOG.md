@@ -17,6 +17,12 @@
   of 120 Hz or more with a card of its own, the sharp textures with 4 GB of video memory or more. A line says what it
   found and what it set; the quality preset and the rest stay as you left them.
 
+- **The game's motion blur can be switched off** (Settings > Graphics > Motion blur, or `motion_blur = 0`; asked on
+  RecompLauncher): the blur the game lays over the whole picture in fast moves and attacks. The game has a developer
+  option for it, never set on a retail disc; sm2port takes the game's own way out of the effect while the setting is
+  off, and changing it applies at once, in the in-game menu too. The option and the effect were found in WebBug2's
+  notes.
+
 ### Changed
 
 - **The launcher's choices follow your PC** (found in mc3port): the internal resolution list goes up to your screen's

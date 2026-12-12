@@ -68,6 +68,7 @@ Compared with the console:
 - **Higher internal resolution** (up to 4K, or as many lines as your screen) with anisotropic filtering.
 - **Modern effects**, all optional: light glow, sharpening, colour, vignette and ambient occlusion (F10 switches them on
   and off to compare).
+- **The game's motion blur can be switched off**, if you prefer a still picture in fast moves and attacks.
 - **Keyboard and mouse**, with the mouse moving the camera, and Xbox controllers for the first player.
 - **A launcher** that checks your disc and holds the settings, and an **in-game menu** (F1, or Back+Start on a
   controller) that pauses the game.

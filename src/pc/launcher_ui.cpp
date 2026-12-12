@@ -97,7 +97,7 @@ struct Texts {
     const char *move_title, *move_lead, *move_now, *move_later;
     const char *time_of_day, *time_of_day_sub, *time_game, *dawn, *day, *sunset, *night;
     const char *hud_aspect, *hud_aspect_sub, *field_of_view, *field_of_view_sub,
-        *letterbox, *letterbox_sub, *hide_hud_key;
+        *letterbox, *letterbox_sub, *motion_blur, *motion_blur_sub, *hide_hud_key;
     const char *keyboard_keys, *pc_keys, *pad_tab, *group_move, *group_camera, *group_actions, *group_menu,
         *pad_lead, *press_pad, *reset_pad;
     const char *back_to_launcher, *back_to_launcher_sub, *back_to_launcher_button, *menu_launcher;
@@ -168,6 +168,7 @@ const Texts kEnglish = {
     "Round HUD in 16:9", "The health ring keeps its shape instead of stretching", "Field of view",
     "100% is the game's own; more shows more around Spider-Man",
     "Black bars in cutscenes", "Those of the scenes made with the game's engine; the films keep theirs",
+    "Motion blur", "The game's blur over the whole picture in fast moves and attacks",
     "HUD hidden and shown again (photos)",
     "Keyboard", "PC keys", "Controller", "MOVEMENT", "CAMERA", "ACTIONS", "MENU AND D-PAD",
     "Each button of the game comes from the button of your controller shown on the right: choose it to change it.",
@@ -252,7 +253,8 @@ const Texts kItalian = {
     "Ora del giorno", "Il cielo resta all'ora scelta; Gioco lascia il suo orologio", "Gioco", "Alba", "Giorno", "Tramonto", "Notte",
     "HUD tondo in 16:9", "L'anello della vita resta tondo invece di allargarsi", "Campo visivo",
     "100% \xC3\xA8 quello del gioco; di pi\xC3\xB9 mostra pi\xC3\xB9 cose attorno a Spider-Man",
-    "Bande nere nelle scene", "Quelle delle scene fatte col motore del gioco; i filmati tengono le loro", "Nasconde e rimostra l'HUD (foto)",
+    "Bande nere nelle scene", "Quelle delle scene fatte col motore del gioco; i filmati tengono le loro",
+    "Sfocatura di movimento", "Quella del gioco su tutta l'immagine nei movimenti veloci e negli attacchi", "Nasconde e rimostra l'HUD (foto)",
     "Tastiera", "Tasti del PC", "Controller", "MOVIMENTO", "TELECAMERA", "AZIONI", "MENU E CROCE",
     "Ogni tasto del gioco viene dal tasto del tuo controller mostrato a destra: sceglilo per cambiarlo.",
     "Premi un tasto \xC2\xB7 Esc annulla", "Tasti predefiniti",
@@ -334,6 +336,7 @@ const Texts kPortuguese = {
     "HUD redondo em 16:9", "O anel da vida fica redondo em vez de esticar", "Campo de visão",
     "100% é o do próprio jogo; mais mostra mais coisas em volta do Homem-Aranha",
     "Faixas pretas nas cenas", "As das cenas feitas com o motor do jogo; os vídeos mantêm as suas",
+    "Desfoque de movimento", "O do jogo sobre toda a imagem nos movimentos rápidos e nos ataques",
     "Esconde e mostra de novo o HUD (fotos)",
     "Teclado", "Teclas do PC", "Controle", "MOVIMENTO", "CÂMERA", "AÇÕES", "MENU E DIRECIONAL",
     "Cada botão do jogo vem do botão do seu controle mostrado à direita: escolha-o para trocá-lo.",
@@ -415,6 +418,7 @@ const Texts kSpanish = {
     "HUD redondo en 16:9", "El anillo de la vida se queda redondo en vez de estirarse", "Campo de visión",
     "100% es el del propio juego; más muestra más cosas alrededor de Spider-Man",
     "Bandas negras en las escenas", "Las de las escenas hechas con el motor del juego; los vídeos mantienen las suyas",
+    "Desenfoque de movimiento", "El del juego sobre toda la imagen en los movimientos rápidos y los ataques",
     "Oculta y vuelve a mostrar el HUD (fotos)",
     "Teclado", "Teclas del PC", "Mando", "MOVIMIENTO", "CÁMARA", "ACCIONES", "MENÚ Y CRUCETA",
     "Cada botón del juego viene del botón de tu mando que se muestra a la derecha: elígelo para cambiarlo.",
@@ -2164,6 +2168,9 @@ void Launcher::page_settings() {
         row(t.letterbox, t.letterbox_sub);
         int bars = setting("letterbox") != 0 ? 1 : 0;
         if (segmented("##letterbox", toggle, 2, &bars)) set_setting("letterbox", static_cast<float>(bars));
+        row(t.motion_blur, t.motion_blur_sub);
+        int blur = setting("motion_blur") != 0 ? 1 : 0;
+        if (segmented("##motion_blur", toggle, 2, &blur)) set_setting("motion_blur", static_cast<float>(blur));
     } else if (settings_tab_ == 3) {
         // The player's screen, apart from the effects' looks, which leave them alone.
         row(t.gamma, t.gamma_sub);
@@ -2229,7 +2236,7 @@ void Launcher::page_settings() {
                                 "rumble", "gamma", "brightness", "mouse_look", "mouse_sensitivity", "mouse_invert",
                                 "widescreen", "fullscreen", "fps_counter", "render_scale", 
                                 "anisotropy", "gpu_vertices", "sharp_2d", "sharp_textures", "draw_distance", "hud_aspect", "field_of_view",
-                                "letterbox", "effects", "sharpen", "bloom",
+                                "letterbox", "motion_blur", "effects", "sharpen", "bloom",
                                 "bloom_threshold", "saturation", "contrast", "vignette",
                                 "effects_advanced", "ambient_occlusion", "ambient_occlusion_radius"}) {
             set_setting(key, setting_default(key));
