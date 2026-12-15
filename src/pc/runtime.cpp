@@ -644,11 +644,24 @@ extern "C" __declspec(dllexport) __declspec(noreturn) void __cdecl sm2_run(void*
     const std::filesystem::path exe_directory = program_directory();
     // Restarted from the in-game menu: the old process first lets go of the log, the settings and the saves.
     wchar_t restart_from[16] = {};
-    if (GetEnvironmentVariableW(L"SM2_RESTART_FROM", restart_from, 16)) {
+    const bool restarted = GetEnvironmentVariableW(L"SM2_RESTART_FROM", restart_from, 16) != 0;
+    if (restarted) {
         SetEnvironmentVariableW(L"SM2_RESTART_FROM", nullptr);
         if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(std::wcstoul(restart_from, nullptr, 10)))) {
             WaitForSingleObject(old, 10000);
             CloseHandle(old);
+        }
+    }
+    {  // One game at a time per data folder: a second start shared the log, the settings and the saves with the first,
+       // and the two halved each other's frame rate. Kept open until the process ends; other folders are not affected.
+        const std::wstring name =
+            L"Local\\sm2port-" + std::to_wstring(std::hash<std::wstring>{}(data_directory().lexically_normal().wstring()));
+        CreateMutexW(nullptr, FALSE, name.c_str());
+        if (GetLastError() == ERROR_ALREADY_EXISTS && !restarted) {  // a restart waited for the old process above
+            if (!GetEnvironmentVariableW(L"SM2_NO_DIALOG", nullptr, 0)) {
+                MessageBoxW(nullptr, L"sm2port is already running.", L"sm2port", MB_OK | MB_ICONINFORMATION);
+            }
+            end_process(0);
         }
     }
     {  // 0.1.0 kept these in the data folder itself.

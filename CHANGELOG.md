@@ -69,6 +69,10 @@
 
 ### Fixed
 
+- **One game at a time**: starting sm2port again while it was already running (a second click on the shortcut,
+  a script run twice) opened a second game on the same settings, saves and log, and the two halved each other's
+  frame rate. The second start now says that sm2port is already running and closes. A copy in another folder still
+  starts; restarting from the in-game menu is not affected.
 - **No pause at start when the window opens behind others** (found in mc3port, issue 49): with
   `pause_in_background = 1`, a window that opened without focus (Wine under XWayland) paused the game before it was
   ever shown. The game now pauses in the background only after its window has been in front once.
