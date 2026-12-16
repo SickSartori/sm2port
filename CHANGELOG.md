@@ -69,6 +69,9 @@
 
 ### Fixed
 
+- **No sound device no longer stops the sounds for good**: with no speakers or headphones plugged in (or all
+  disabled), the sounds were never mixed, so streamed sounds never ended and the game could wait for them. They now
+  move on in time, silently (the same fix as mc3port, where the game froze at a race).
 - **Stopped streamed sounds give their voice back**: a streamed sound stopped while XACT was still sending it pieces
   kept them, so XACT never got that sound's voice back. The same fault made voice lines cut the music in Midnight
   Club 3 (mc3port issue 43). Those pieces now go back to XACT as played at the next audio update.
