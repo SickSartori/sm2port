@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Hero costume** on the launcher's Game page and in the in-game menu: Spider-Man, Peter Parker or Spider-Man
+  unmasked, with the game's own costume change (the one its missions use). Only the look changes: swinging,
+  crawling and the rest stay. Missions that change the costume themselves still do. `hero_skin` in `sm2port.ini`.
+- **Custom skins**: every folder in `skins` beside `sm2.exe` (or in `Documents\sm2port\skins`) shows up under Hero, after the game's three costumes, and
+  swaps the hero's look at once. A skin is repainted textures (named as `SM2_DUMP_TEXTURE=all` names them) and a
+  `skin.ini` with `base = spiderman`, `peter_parker` or `spidey_unmasked`; `skins\README.txt` explains how to make one.
+  Textures only: the models stay the game's. A `skin_template` folder beside `sm2.exe` is the starting point: its
+  README lists every texture of the three costumes by name and size, and how to get the originals from one's disc.
+
+### Improved
+
+- **True 16:9**: the game's widescreen mode kept the width of its 4:3 view and showed less above and below, which
+  looked like a 4:3 picture stretched. The view now keeps the height of 4:3 and widens to the sides (at 16:9, 106
+  degrees across instead of 90), and the same at 21:9 and wider. `wide_view = 0` in `sm2port.ini` brings back the
+  game's own way.
+
+### Fixed
+
+- **Nothing disappears at the sides of the screen**: the game chooses what to draw for a 90-degree, 4:3 view, so with
+  a field of view above 100%, or the wider view, cars, people and props near the sides were left out. That choice
+  now follows the picture's real angle and shape.
+
 ## 0.2.3 (2026-12-02)
 
 ### Added
