@@ -511,10 +511,19 @@ void __stdcall XInputClose(uint32_t handle) {
 }
 
 uint32_t __stdcall XInputGetState(uint32_t handle, XboxInputState* state) {
+    // Controller 1 is always there and read once a frame: the port's work for the frame, before taking the lock. It
+    // may run the game's own code that reads the controllers again (the costume change draws loading frames while
+    // its pack loads), which would wait for this lock forever.
+    bool first = false;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const Port* port = port_of(handle);
+        first = port && port->index == 0;
+    }
+    if (first) hle_frame();
     std::lock_guard<std::mutex> lock(g_mutex);
     Port* port = port_of(handle);
     XboxGamepad pad{};
-    if (port && port->index == 0) hle_frame();  // controller 1 is always there and read once a frame
     if (!port || !read_host(port->index, pad)) return kErrorDeviceNotConnected;
     // Only the game's own read takes the mouse's movement: the connection checks (host_mask) read controller 1 too,
     // and the movement they took was lost.

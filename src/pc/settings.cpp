@@ -23,6 +23,7 @@ struct Setting {
 };
 
 const Setting kSettings[] = {
+    {"hero_skin", 0, "The hero's costume: 0 = Spider-Man, 1 = Peter Parker, 2 = Spider-Man unmasked. Only the look changes: all of Spider-Man's moves stay. Missions that change the costume themselves still do."},
     {"game_language", 0, "Game language: 0 = like Windows, 1 = English, 3 = German, 4 = French, 5 = Spanish, 6 = Italian."},
     {"camera_modern", 1, "Camera with the right stick and the mouse: 1 = like today's games (up looks up, right turns right; the game's Invert options give the old way), 0 = like the Xbox."},
     {"mouse_look", 1, "Mouse look: 1 = the mouse moves the camera (and the left and right buttons are X and the right trigger), 0 = off."},
@@ -30,7 +31,8 @@ const Setting kSettings[] = {
     {"mouse_invert", 0, "Mouse look up and down: 0 = moving the mouse up looks up, 1 = inverted (like a flight stick)."},
     {"mouse_camera_hold", 3, "Mouse look: seconds the camera stays where the mouse left it before the game's own cameras come back (behind Spider-Man while he swings or runs). 0 = at once, like the stick."},
     {"mouse_deadzone", 0.4f, "Mouse look: how much of the camera stick the game ignores near the centre on each axis (0.4 in Spider-Man 2), skipped so slow mouse movements turn the camera at once. 0 = not skipped."},
-    {"widescreen", 1, "Picture shape: 1 = 16:9, the game's own widescreen mode (wider view, no black bars); 0 = 4:3 like a classic TV; 2 = your screen's shape when it is wider than 16:9 (21:9, 32:9: the view widens to the sides, films stay 16:9)."},
+    {"widescreen", 1, "Picture shape: 1 = 16:9, the game's own widescreen mode (no black bars); 0 = 4:3 like a classic TV; 2 = your screen's shape when it is wider than 16:9 (21:9, 32:9: films stay 16:9)."},
+    {"wide_view", 1, "In 16:9 and wider: 1 = the view widens to the sides (as much above and below as in 4:3, more at the sides), 0 = like the Xbox (as wide as in 4:3, less above and below). Applies at the next start."},
     {"frame_rate", 30, "Frames per second: 30 like the Xbox, 60 (the game's own 59.94 fps mode), or 120 for a fast processor and a 120 Hz screen."},
     {"vsync", 0, "Wait for the screen before showing a frame: 1 = the picture never tears (a slow PC may skip frames), 0 = shown at once."},
     {"time_of_day", -1, "Time of day: -1 = the game's own clock, or a fixed hour from 0 to 23.99 (6.5 dawn, 12 day, 18 sunset, 22.5 night)."},
@@ -76,6 +78,7 @@ struct TextSetting {
 const TextSetting kTextSettings[] = {
     {"disc_image", "Your Spider-Man 2 disc image (.iso or .cci; of an image split in parts, any part). Filled in when you choose it; empty = ask."},
     {"keyboard", "Keyboard keys for controller 1 (Windows virtual-key codes); change them in the launcher. Empty = defaults."},
+    {"hero_skin_folder", "A custom skin: the name of a folder in skins, beside this file, with its textures (16-digit names, as the game's textures dump gives them) and a skin.ini whose line base = spiderman, peter_parker or spidey_unmasked says which costume it paints. Empty = hero_skin."},
     {"controller", "The controllers' buttons moved around (game button:your controller's button); change them in the launcher. Empty = as on the pad."},
 };
 

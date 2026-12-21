@@ -6,13 +6,19 @@
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #include "pc/exec_memory.h"
 #include "pc/game_pause.h"
 #include "pc/log.h"
 #include "pc/nv2a.h"
+#include "pc/paths.h"
 #include "pc/renderer_d3d11.h"
 #include "pc/settings.h"
 
@@ -445,8 +451,11 @@ constexpr uint32_t kFieldOfViewSites[] = {0x00261AAE, 0x0026BEA0};
 float g_fov_constant = 0;
 volatile float g_fov_degrees = 0;
 
+void update_view_culling();
+
 void scale_field_of_view() {
     if (g_fov_constant) g_fov_degrees = g_fov_constant * std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
+    update_view_culling();
 }
 
 void patch_field_of_view(const Xbe& xbe) {
@@ -486,6 +495,250 @@ void patch_wide_shape(const Xbe& xbe) {
     std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(address)), &shape, sizeof(shape));
     g_wide_shape = true;
     log_line("HLE: widescreen shape at %08X set to %.3f", address, shape);
+}
+
+// --- the view's shape and what the game culls ---
+//
+// The game's field of view (World 0x4B2B64, 1 = 90 degrees, changed by the camera as it goes) is the HORIZONTAL angle
+// of a 4:3 picture. The perspective (World 0x343A85) keeps it and takes the vertical angle from the camera's shape
+// ([render state + 0x20C], 4/3, or 16/9 in the widescreen mode, World 0x344A1C):
+//   vertical = 2 atan(tan(horizontal / 2) / shape)
+// so the game's 16:9 shows the width of its 4:3 picture with less above and below ("Vert-"), which looks like a 4:3
+// picture stretched. Setting wide_view: the vertical angle of 4:3 instead (fdiv [shape] reads 4/3), and the shape
+// widens the view to the sides, as games made for 16:9 do.
+//
+// What the game draws is chosen against planes made from the same variable, also for 90 degrees across and the shape
+// of 4:3, whatever the screen and the port's field of view (World 0x261940 and 0x26BF20): with field_of_view above
+// 100 or a wider view, objects near the sides were left out of a picture that shows them. Those planes read the
+// port's values, updated every frame from the game's angle of the moment:
+// - the angle that makes the side planes, fov times pi/4 in the game (World 0x261952, 0x26C010): the real half angle
+//   across, from the field of view and the shape, over fov;
+// - the one for the top and bottom planes (World 0x26C0EA, with 0.75 for 4:3 after it): pi/4 times field_of_view;
+// - the 4:3 shape of the corners (World 0x261940: x sin, y 0.75 sin, z cos; 0x2619EB and 0x261A58): vertical over
+//   horizontal of the real view.
+// A little wider than the picture (kCullMargin), as the angle can change between this frame's update and the planes.
+constexpr uint32_t kProjectionShapeDivide = 0x003437A6;  // World 0x343AA6: fdiv dword ptr [eax+1CCh]
+constexpr uint32_t kCullSidesFirst = 0x00261652;         // World 0x261952: fmul dword ptr [pi/4]
+constexpr uint32_t kCullSidesSecond = 0x0026BD10;        // World 0x26C010: fmul dword ptr [pi/4]
+constexpr uint32_t kCullTopBottom = 0x0026BDEA;          // World 0x26C0EA: fmul dword ptr [pi/4]
+constexpr uint32_t kCullCornerUp = 0x002616EB;           // World 0x2619EB: mulss xmm2, dword ptr [0.75]
+constexpr uint32_t kCullCornerDown = 0x00261758;         // World 0x261A58: mulss xmm2, dword ptr [-0.75]
+constexpr uint32_t kQuarterPi = 0x004778C4;              // World 0x477BA4
+constexpr uint32_t kThreeQuarters = 0x00475988;          // World 0x475C68
+constexpr uint32_t kMinusThreeQuarters = 0x00453888;     // World 0x453B68
+constexpr uint32_t kGameFieldOfView = 0x004B28C4;        // World 0x4B2B64
+constexpr uint32_t kRenderState = 0x0050BB50;            // World 0x50BDF0: pointer; the camera's shape at +0x20C
+constexpr float kCullMargin = 1.03f;
+constexpr float kQuarterPiValue = 0.78539753f;           // the game's own
+
+const float g_four_thirds = 4.0f / 3.0f;
+bool g_wide_view = false;
+bool g_culling_patched = false;
+volatile float g_cull_sides = kQuarterPiValue;
+volatile float g_cull_top_bottom = kQuarterPiValue;
+volatile float g_cull_corner_up = 0.75f;
+volatile float g_cull_corner_down = -0.75f;
+const volatile float* g_game_fov = nullptr;
+float* const volatile* g_render_state = nullptr;
+
+void update_view_culling() {
+    if (!g_culling_patched) return;
+    const float scale = std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
+    float shape = 4.0f / 3.0f;
+    if (g_render_state && *g_render_state) {
+        const float camera = *reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(*g_render_state) + 0x20C);
+        if (camera > 0.5f && camera < 8) shape = camera;
+    }
+    float fov = g_game_fov ? *g_game_fov : 1.0f;
+    if (!(fov > 0.05f && fov < 3)) fov = 1;
+    // tan of the half angles of the picture: across from the game's angle (with the port's field of view), and the
+    // shape. With wide_view the height is the 4:3 one and the width the shape's; without, the width is the 4:3 one.
+    const float half = std::min(fov * scale * kQuarterPiValue, 1.5f);
+    const float across = g_wide_view ? std::tan(half) * 0.75f * shape : std::tan(half);
+    const float up = across / shape;
+    const float side_angle = std::min(std::atan(across) * kCullMargin, 1.55f);
+    g_cull_sides = side_angle / fov;
+    g_cull_top_bottom = std::min(std::atan(up / 0.75f) * kCullMargin, 1.55f) / fov;
+    g_cull_corner_up = up / across;
+    g_cull_corner_down = -up / across;
+}
+
+void patch_view(const Xbe& xbe) {
+    const auto operand = [](const volatile float* value) {
+        return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(value));
+    };
+    const auto with_address = [](std::vector<uint8_t> bytes, uint32_t address) {
+        std::memcpy(&bytes[bytes.size() - 4], &address, 4);
+        return bytes;
+    };
+    // The operand (the last 4 bytes of the instruction) of each site, once its bytes are checked.
+    const auto redirect = [&](const char* name, uint32_t site, const std::vector<uint8_t>& original, uint32_t value) {
+        const uint32_t address = find_address(xbe, site, original);
+        if (!address) {
+            log_line("HLE: %s at %08X does not match this XBE, not changed", name, site);
+            return false;
+        }
+        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(address) + original.size() - 4), &value, 4);
+        return true;
+    };
+
+    g_wide_view = setting_at_start("widescreen") != 0 && setting_at_start("wide_view") != 0;
+    if (g_wide_view) {
+        // fdiv dword ptr [eax+1CCh] (D8 B0) becomes fdiv dword ptr [4/3] (D8 35), the same 6 bytes.
+        const uint32_t address = find_address(xbe, kProjectionShapeDivide, {0xD8, 0xB0, 0xCC, 0x01, 0x00, 0x00});
+        if (address) {
+            auto* code = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address));
+            const uint32_t value = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_four_thirds));
+            code[1] = 0x35;
+            std::memcpy(code + 2, &value, 4);
+            log_line("HLE: perspective at %08X keeps the 4:3 height, the screen's shape widens the view", address);
+        } else {
+            g_wide_view = false;
+            log_line("HLE: perspective at %08X does not match this XBE, the view stays the game's", kProjectionShapeDivide);
+        }
+    }
+
+    const uint32_t quarter_pi = build_address(xbe, kQuarterPi);
+    const uint32_t three_quarters = build_address(xbe, kThreeQuarters);
+    const uint32_t minus_three_quarters = build_address(xbe, kMinusThreeQuarters);
+    const std::vector<uint8_t> fmul = with_address({0xD8, 0x0D, 0, 0, 0, 0}, quarter_pi);
+    // All or none: planes of two different shapes would leave holes.
+    struct Site { const char* name; uint32_t site; std::vector<uint8_t> original; const volatile float* value; };
+    const Site sites[] = {
+        {"view culling, sides", kCullSidesFirst, fmul, &g_cull_sides},
+        {"view culling, sides (second camera)", kCullSidesSecond, fmul, &g_cull_sides},
+        {"view culling, top and bottom (second camera)", kCullTopBottom, fmul, &g_cull_top_bottom},
+        {"view culling, upper corners", kCullCornerUp, with_address({0xF3, 0x0F, 0x59, 0x15, 0, 0, 0, 0}, three_quarters),
+         &g_cull_corner_up},
+        {"view culling, lower corners", kCullCornerDown,
+         with_address({0xF3, 0x0F, 0x59, 0x15, 0, 0, 0, 0}, minus_three_quarters), &g_cull_corner_down},
+    };
+    for (const Site& site : sites) {
+        if (!quarter_pi || !find_address(xbe, site.site, site.original)) {
+            log_line("HLE: %s at %08X does not match this XBE, culling stays the game's", site.name, site.site);
+            return;
+        }
+    }
+    for (const Site& site : sites) redirect(site.name, site.site, site.original, operand(site.value));
+    g_game_fov = reinterpret_cast<const volatile float*>(static_cast<uintptr_t>(build_address(xbe, kGameFieldOfView)));
+    g_render_state = reinterpret_cast<float* const volatile*>(static_cast<uintptr_t>(build_address(xbe, kRenderState)));
+    g_culling_patched = true;
+    update_view_culling();
+    log_line("HLE: view culling follows the field of view and the picture's shape");
+}
+
+// Setting hero_skin: the hero's costume, by the game's own costume change, the one its missions use (World 0x2F4390:
+// the scripts' spidey_change_costume(str), which has the world (World 0x23FBE0) load the costume's pack, PETER_PARKER
+// or SPIDEY_UNMASKED in AMALGA_XB.PAK, and give its model to the hero; "spiderman" brings the suit back). Only the
+// model changes: the scripts' Peter scenes also take away swinging, crawling and the rest (PUNY_HUMAN and others),
+// which is not done here. Called as a script calls it, from hle_frame: a fake script context whose stack holds the
+// name. About two seconds after a new hero appears, or after the game reads the suit's pack again (a level, a save
+// or the end of a mission that changed the costume: the hero is in the suit again, maybe at the same address), and
+// at once when the setting changes. A mission that changes the costume itself keeps its own meanwhile.
+constexpr uint32_t kChangeCostume = 0x002F4090;  // World 0x2F4390
+constexpr uint32_t kHeroWorld = 0x004F6C08;      // World 0x4F6EA8: pointer; the hero at +0x1AC
+constexpr uint32_t kCostumeWorld = 0x00500BF0;   // World 0x500E90: pointer, what the costume change runs on
+constexpr int kCostumeSettleFrames = 120;
+const char* const kHeroSkins[] = {"spiderman", "peter_parker", "spidey_unmasked"};
+using ScriptCommand = uint8_t(__stdcall*)(void* context, uint32_t unused);
+ScriptCommand g_change_costume = nullptr;
+const volatile uint32_t* g_hero_world = nullptr;
+const volatile uint32_t* g_costume_world = nullptr;
+std::atomic<bool> g_changing_costume{false};  // the port's own change runs: its reads of SPIDERMAN are not the game's
+std::atomic<bool> g_suit_again{false};
+
+void patch_hero_skin(const Xbe& xbe) {
+    static const std::vector<uint8_t> kStart = {0x6A, 0xFF, 0x68};
+    // sub esp,0Ch; mov eax,[esp+1Ch]; mov ecx,[eax+104h]; add ecx,-4: the name taken from the script's stack
+    static const std::vector<uint8_t> kPop = {0x83, 0xEC, 0x0C, 0x8B, 0x44, 0x24, 0x1C, 0x8B, 0x88,
+                                              0x04, 0x01, 0x00, 0x00, 0x83, 0xC1, 0xFC};
+    const uint32_t address = find_address(xbe, kChangeCostume, kStart);
+    if (!address || !find_address(xbe, kChangeCostume + 0x15, kPop)) {
+        log_line("HLE: costume change at %08X does not match this XBE, setting hero_skin does nothing", kChangeCostume);
+        return;
+    }
+    g_change_costume = reinterpret_cast<ScriptCommand>(static_cast<uintptr_t>(address));
+    g_hero_world = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(build_address(xbe, kHeroWorld)));
+    g_costume_world = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(build_address(xbe, kCostumeWorld)));
+    log_line("HLE: costume change at %08X", address);
+}
+
+// Custom skins: skins\<name> beside sm2.exe (or in the data folder), chosen by name (setting hero_skin_folder). The folder's pictures replace the
+// game's textures of the same hashes, as textures_replace does (renderer_replacement_folder: taken at the renderer's
+// next frame, the textures made again); its skin.ini names the costume they paint ("base = spiderman", "peter_parker"
+// or "spidey_unmasked"; Spider-Man without one), which the costume change puts on as for the built-in choices.
+int skin_base(const std::string& folder) {
+    // The game's folder first, as for its textures (renderer_replacement_folder reads both, the data folder's over it).
+    std::ifstream in(program_directory() / "skins" / folder / "skin.ini");
+    if (!in) in.open(data_directory() / "skins" / folder / "skin.ini");
+    const auto trim = [](std::string text) {
+        const size_t begin = text.find_first_not_of(" \t\r");
+        const size_t end = text.find_last_not_of(" \t\r");
+        return begin == std::string::npos ? std::string() : text.substr(begin, end - begin + 1);
+    };
+    for (std::string line; std::getline(in, line);) {
+        const size_t equals = line.find('=');
+        if (equals == std::string::npos || line[0] == '#' || line[0] == ';') continue;
+        std::string key = trim(line.substr(0, equals)), value = trim(line.substr(equals + 1));
+        for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (char& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (key != "base") continue;
+        for (int i = 0; i < 3; ++i) {
+            if (value == kHeroSkins[i]) return i;
+        }
+        log_line("HLE: skin %s: base %s unknown (spiderman, peter_parker or spidey_unmasked): Spider-Man", folder.c_str(),
+                 value.c_str());
+    }
+    return 0;
+}
+
+void apply_hero_skin() {
+    // The costume change runs the game's frames while its pack loads, and they come back here.
+    static bool changing = false;
+    if (!g_change_costume || changing) return;
+    // The skin folder, checked twice a second (the launcher changes it while the game runs): its textures at once,
+    // whatever the hero is doing; its costume below, with the built-in choices.
+    static std::string folder_shown;
+    static int folder_base = 0;
+    static uint32_t checks = 0;
+    if (checks++ % 30 == 0) {
+        const std::string folder = setting_text("hero_skin_folder");
+        if (folder != folder_shown) {
+            folder_shown = folder;
+            folder_base = folder.empty() ? 0 : skin_base(folder);
+            renderer_replacement_folder(folder.empty() ? "" : ("skins\\" + folder).c_str());
+            log_line("HLE: hero skin %s%s", folder.empty() ? "none" : folder.c_str(),
+                     folder.empty() ? "" : (std::string(" on ") + kHeroSkins[folder_base]).c_str());
+        }
+    }
+    static uint32_t hero_seen = 0;
+    static int frames = 0;
+    static int worn = 0;  // what the port last gave this hero; a new one starts in the suit
+    const uint32_t world = *g_hero_world;
+    const uint32_t hero = world ? *reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(world) + 0x1AC) : 0;
+    if (hero != hero_seen || g_suit_again.exchange(false)) hero_seen = hero, frames = 0, worn = 0;
+    if (!hero || !*g_costume_world || game_paused()) return;
+    if (frames < kCostumeSettleFrames) {
+        ++frames;
+        return;
+    }
+    const int skin = folder_shown.empty() ? std::clamp(static_cast<int>(setting("hero_skin")), 0, 2) : folder_base;
+    if (skin == worn) return;
+    worn = skin;
+    // The script context's stack pointer (+0x104) is just past the name, as the script interpreter leaves it.
+    alignas(16) static uint8_t context[0x200];
+    static uint32_t stack[2];
+    stack[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kHeroSkins[skin]));
+    const auto top = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&stack[1]));
+    std::memcpy(context + 0x104, &top, sizeof(top));
+    log_line("HLE: hero costume %s", kHeroSkins[skin]);
+    changing = true;
+    g_changing_costume = true;
+    g_change_costume(context, 0);
+    g_changing_costume = false;
+    changing = false;
+    g_suit_again = false;  // the port's own reads of the suit's pack, if any
+    log_line("HLE: hero costume %s done", kHeroSkins[skin]);
 }
 
 // Setting draw_distance (percent; 100 = like the game), applied at start. Two read-only tables of the game, scaled:
@@ -536,6 +789,10 @@ void patch_draw_distance(const Xbe& xbe) {
 
 bool hle_wide_shape() { return g_wide_shape; }
 
+void hle_pack_loaded(const char* name) {
+    if (!g_changing_costume && std::strcmp(name, "SPIDERMAN") == 0) g_suit_again = true;
+}
+
 void hle_frame() {
     const float hour = setting("time_of_day");
     if (hour != g_clock_setting) g_clock_setting = hour, g_clock_left_to_game = false;  // a new choice takes it again
@@ -547,6 +804,7 @@ void hle_frame() {
         *g_clock = g_clock_before;
     }
     scale_field_of_view();
+    apply_hero_skin();
 }
 
 uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
@@ -607,9 +865,11 @@ void apply_hle_patches(const Xbe& xbe) {
     } else {
         log_line("HLE: game clock not found, no fixed time of day");
     }
-    patch_field_of_view(xbe);
     patch_wide_shape(xbe);
+    patch_view(xbe);
+    patch_field_of_view(xbe);
     patch_draw_distance(xbe);
+    patch_hero_skin(xbe);
     g_kick_off_return = build_address(xbe, 0x003C424B);
     g_read_get_return = build_address(xbe, 0x003C4099);
     g_near_fence_return = build_address(xbe, 0x003C4511);
