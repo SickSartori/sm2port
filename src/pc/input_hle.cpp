@@ -288,7 +288,18 @@ void mouse_look(XboxGamepad& pad) {
 // (found in mc3port, issue 48: a connected pad, even one not used, made the keyboard do nothing).
 void add_keyboard(XboxGamepad& pad) {
     if (game_has_focus()) {
-        const auto down = [](PadInput input) { return key(bound_key(input)); };
+        // A Steam Controller read directly: Steam can turn it into keys too, and what the player presses would arrive
+        // twice (found in mc3port, issue 61; a guess, no such controller here to try). The keyboard's own keys stay.
+        const bool doubled = gamepad_doubled_by_steam();
+        const auto down = [doubled](PadInput input) {
+            const int bound = bound_key(input);
+            if (!key(bound)) return false;
+            if (!doubled || !key_sent(bound)) return true;
+            static bool logged = false;
+            if (!logged) log_line("input: keys sent by another program left out: Steam makes them from this controller");
+            logged = true;
+            return false;
+        };
         if (down(PadInput::kDpadUp)) pad.buttons |= kDpadUp;
         if (down(PadInput::kDpadDown)) pad.buttons |= kDpadDown;
         if (down(PadInput::kDpadLeft)) pad.buttons |= kDpadLeft;
@@ -588,6 +599,7 @@ void install_input_hle(const Xbe& xbe) {
 
 // The keys down, from the game window's messages (input_note_window_message).
 std::atomic<bool> g_down[256];
+std::atomic<bool> g_sent[256];  // key_sent
 
 void set_down(int virtual_key, bool down) {
     if (virtual_key > 0 && virtual_key < 256) g_down[virtual_key] = down;
@@ -614,7 +626,12 @@ void input_note_window_message(void* window, unsigned message, uintptr_t wparam,
     switch (message) {
         case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: {
             const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-            set_down(key_from_message(wparam, lparam), down);
+            const int pressed = key_from_message(wparam, lparam);
+            INPUT_MESSAGE_SOURCE source{};
+            if (pressed > 0 && pressed < 256) {
+                g_sent[pressed] = down && GetCurrentInputMessageSource(&source) && source.originId == IMO_INJECTED;
+            }
+            set_down(pressed, down);
             // Shift, Ctrl and Alt are also asked for without a side.
             g_down[VK_SHIFT] = g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
             g_down[VK_CONTROL] = g_down[VK_LCONTROL] || g_down[VK_RCONTROL];
@@ -647,5 +664,6 @@ void input_note_window_message(void* window, unsigned message, uintptr_t wparam,
 }
 
 bool key_down(int virtual_key) { return virtual_key > 0 && virtual_key < 256 && g_down[virtual_key]; }
+bool key_sent(int virtual_key) { return virtual_key > 0 && virtual_key < 256 && g_sent[virtual_key]; }
 
 }  // namespace xport::pc
