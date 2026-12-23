@@ -66,6 +66,9 @@
   window that is nearly always off).
 - **The shader constants are queued for the drawing thread only when the game changed them** (found in mc3port, xport
   0.2.25): each draw copied them again, almost always the same as the draw before.
+- **The game's drawing commands are read in blocks also after it goes back to the start of its buffer** (found in
+  mc3port, where it took about 10% off the time per draw of the thread that limits slower PCs; not measured in
+  Spider-Man 2): until then that stretch was read one word at a time.
 
 ### Fixed
 
