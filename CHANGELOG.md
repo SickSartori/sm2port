@@ -25,6 +25,11 @@
 - **Hero costume** on the launcher's Game page and in the in-game menu: Spider-Man, Peter Parker or Spider-Man
   unmasked, with the game's own costume change (the one its missions use). Only the look changes: swinging,
   crawling and the rest stay. Missions that change the costume themselves still do. `hero_skin` in `sm2port.ini`.
+- **Custom skins**: every folder in `skins` beside `sm2.exe` (or in `Documents\sm2port\skins`) shows up under Hero, after the game's three costumes, and
+  swaps the hero's look at once. A skin is repainted textures (named as `SM2_DUMP_TEXTURE=all` names them) and a
+  `skin.ini` with `base = spiderman`, `peter_parker` or `spidey_unmasked`; `skins\README.txt` explains how to make one.
+  Textures only: the models stay the game's. A `skin_template` folder beside `sm2.exe` is the starting point: its
+  README lists every texture of the three costumes by name and size, and how to get the originals from one's disc.
 
 ### Changed
 

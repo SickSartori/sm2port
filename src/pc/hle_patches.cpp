@@ -6,14 +6,19 @@
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #include "pc/exec_memory.h"
 #include "pc/game_pause.h"
 #include "pc/log.h"
 #include "pc/nv2a.h"
+#include "pc/paths.h"
 #include "pc/renderer_d3d11.h"
 #include "pc/settings.h"
 
@@ -690,10 +695,54 @@ void patch_hero_skin(const Xbe& xbe) {
     log_line("HLE: costume change at %08X", address);
 }
 
+// Custom skins: skins\<name> beside sm2.exe (or in the data folder), chosen by name (setting hero_skin_folder). The folder's pictures replace the
+// game's textures of the same hashes, as textures_replace does (renderer_replacement_folder: taken at the renderer's
+// next frame, the textures made again); its skin.ini names the costume they paint ("base = spiderman", "peter_parker"
+// or "spidey_unmasked"; Spider-Man without one), which the costume change puts on as for the built-in choices.
+int skin_base(const std::string& folder) {
+    // The game's folder first, as for its textures (renderer_replacement_folder reads both, the data folder's over it).
+    std::ifstream in(program_directory() / "skins" / folder / "skin.ini");
+    if (!in) in.open(data_directory() / "skins" / folder / "skin.ini");
+    const auto trim = [](std::string text) {
+        const size_t begin = text.find_first_not_of(" \t\r");
+        const size_t end = text.find_last_not_of(" \t\r");
+        return begin == std::string::npos ? std::string() : text.substr(begin, end - begin + 1);
+    };
+    for (std::string line; std::getline(in, line);) {
+        const size_t equals = line.find('=');
+        if (equals == std::string::npos || line[0] == '#' || line[0] == ';') continue;
+        std::string key = trim(line.substr(0, equals)), value = trim(line.substr(equals + 1));
+        for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (char& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (key != "base") continue;
+        for (int i = 0; i < 3; ++i) {
+            if (value == kHeroSkins[i]) return i;
+        }
+        log_line("HLE: skin %s: base %s unknown (spiderman, peter_parker or spidey_unmasked): Spider-Man", folder.c_str(),
+                 value.c_str());
+    }
+    return 0;
+}
+
 void apply_hero_skin() {
     // The costume change runs the game's frames while its pack loads, and they come back here.
     static bool changing = false;
     if (!g_change_costume || changing) return;
+    // The skin folder, checked twice a second (the launcher changes it while the game runs): its textures at once,
+    // whatever the hero is doing; its costume below, with the built-in choices.
+    static std::string folder_shown;
+    static int folder_base = 0;
+    static uint32_t checks = 0;
+    if (checks++ % 30 == 0) {
+        const std::string folder = setting_text("hero_skin_folder");
+        if (folder != folder_shown) {
+            folder_shown = folder;
+            folder_base = folder.empty() ? 0 : skin_base(folder);
+            renderer_replacement_folder(folder.empty() ? "" : ("skins\\" + folder).c_str());
+            log_line("HLE: hero skin %s%s", folder.empty() ? "none" : folder.c_str(),
+                     folder.empty() ? "" : (std::string(" on ") + kHeroSkins[folder_base]).c_str());
+        }
+    }
     static uint32_t hero_seen = 0;
     static int frames = 0;
     static int worn = 0;  // what the port last gave this hero; a new one starts in the suit
@@ -705,7 +754,7 @@ void apply_hero_skin() {
         ++frames;
         return;
     }
-    const int skin = std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
+    const int skin = folder_shown.empty() ? std::clamp(static_cast<int>(setting("hero_skin")), 0, 2) : folder_base;
     if (skin == worn) return;
     worn = skin;
     // The script context's stack pointer (+0x104) is just past the name, as the script interpreter leaves it.
