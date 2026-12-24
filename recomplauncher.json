@@ -370,6 +370,34 @@
       }
     },
     {
+      "id": "mouse_camera_hold",
+      "label": "Camera goes back behind Spider-Man",
+      "help": "With the mouse camera: when the game's own camera takes over again after the mouse stops.",
+      "choices": [
+        {
+          "label": "At once",
+          "set": {
+            "mouse_camera_hold": "0"
+          }
+        },
+        {
+          "label": "After 3 seconds",
+          "set": {
+            "mouse_camera_hold": "3"
+          }
+        },
+        {
+          "label": "Never",
+          "set": {
+            "mouse_camera_hold": "-1"
+          }
+        }
+      ],
+      "defaults": {
+        "mouse_camera_hold": "3"
+      }
+    },
+    {
       "id": "volume",
       "label": "Volume",
       "help": "Overall volume; 100 is the loudest.",

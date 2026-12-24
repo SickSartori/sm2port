@@ -174,7 +174,9 @@ too, with or without a controller, and so is the mouse without one; every key ca
 
 The mouse moves the camera while the game window is in front and the game runs (the cursor hides after a few seconds
 without moving). Settings
-`mouse_look` and `mouse_sensitivity` in `sm2port.ini` turn it off or change its speed.
+`mouse_look` and `mouse_sensitivity` in `sm2port.ini` turn it off or change its speed. After 3 seconds without moving the
+mouse the game's camera goes back behind Spider-Man by itself: Controls, Mouse in the launcher and in the in-game menu
+make that at once or never (`mouse_camera_hold`).
 
 ## Settings
 

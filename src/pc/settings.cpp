@@ -30,7 +30,7 @@ const Setting kSettings[] = {
     {"mouse_look", 1, "Mouse look: 1 = the mouse moves the camera (and the left and right buttons are X and the right trigger), 0 = off."},
     {"mouse_sensitivity", 1, "Mouse look speed: 1 is the default, 2 twice as fast, 0.5 half as fast."},
     {"mouse_invert", 0, "Mouse look up and down: 0 = moving the mouse up looks up, 1 = inverted (like a flight stick)."},
-    {"mouse_camera_hold", 3, "Mouse look: seconds the camera stays where the mouse left it before the game's own cameras come back (behind Spider-Man while he swings or runs). 0 = at once, like the stick."},
+    {"mouse_camera_hold", 3, "Mouse look: seconds the camera stays where the mouse left it before the game's own cameras come back (behind Spider-Man while he swings or runs). 0 = at once, like the stick; -1 = never, only the game's button to centre the camera moves it back."},
     {"mouse_deadzone", 0.4f, "Mouse look: how much of the camera stick the game ignores near the centre on each axis (0.4 in Spider-Man 2), skipped so slow mouse movements turn the camera at once. 0 = not skipped."},
     {"widescreen", 1, "Picture shape: 1 = 16:9, the game's own widescreen mode (no black bars); 0 = 4:3 like a classic TV; 2 = your screen's shape when it is wider than 16:9 (21:9, 32:9: films stay 16:9)."},
     {"wide_view", 1, "In 16:9 and wider: 1 = the view widens to the sides (as much above and below as in 4:3, more at the sides), 0 = like the Xbox (as wide as in 4:3, less above and below). Applies at the next start."},

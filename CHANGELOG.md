@@ -40,6 +40,11 @@
   title picture still comes from your disc: only the logo is laid over it. A picture of your own in `textures_replace`
   wins. The program's icon and the installer's pictures say "PC PORT" too.
 
+- **When the camera goes back behind Spider-Man, with the mouse** (issue 14; Controls > Mouse, in the launcher and in
+  the in-game menu): at once, after 3 seconds as before, or never. With "Never" the camera no longer
+  goes back behind him by itself while he runs: it waits for the mouse or for the game's own button to centre it. The
+  setting is `mouse_camera_hold`: a time of your own in `sm2port.ini` stays, and -1 is never.
+
 ### Changed
 
 - **The launcher's choices follow your PC** (found in mc3port): the internal resolution list goes up to your screen's

@@ -269,9 +269,10 @@ void mouse_look(XboxGamepad& pad) {
                                         : 1 / 30.0f;
     last = now;
     static ULONGLONG moved_at = 0;
-    if (dx || dy) moved_at = GetTickCount64();
+    static bool moved = false;
+    if (dx || dy) moved_at = GetTickCount64(), moved = true;
     const bool on = running && setting("mouse_look") != 0;
-    hle_mouse_holds_camera(on && GetTickCount64() - moved_at < setting("mouse_camera_hold") * 1000);
+    hle_mouse_holds_camera(on && mouse_holds_camera(moved, GetTickCount64() - moved_at, setting("mouse_camera_hold")));
     if (!on) return;
     // Full tilt at 650 counts a second, what 1500 stick units a count gave at 30 fps before (issues 3 and 4).
     const float gain = 32767.0f / (650.0f * seconds) * setting("mouse_sensitivity");
@@ -509,7 +510,11 @@ uint32_t __stdcall XInputGetState(uint32_t handle, XboxInputState* state) {
     if (!port || !read_host(port->index, pad)) return kErrorDeviceNotConnected;
     // Only the game's own read takes the mouse's movement: the connection checks (host_mask) read controller 1 too,
     // and the movement they took was lost.
-    if (port->index == 0 && !g_host_connected[0]) mouse_look(pad);
+    // With a pad on controller 1 the mouse is not read: a camera it held would stay held for good.
+    if (port->index == 0) {
+        if (g_host_connected[0]) hle_mouse_holds_camera(false);
+        else mouse_look(pad);
+    }
     // The Back+Start combo, only on the read the game sees: host_mask's reads threw the replayed tap away.
     if (g_host_connected[port->index]) {
         const ULONGLONG now = GetTickCount64();

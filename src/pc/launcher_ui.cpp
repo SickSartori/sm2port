@@ -106,6 +106,7 @@ struct Texts {
     const char *saves_copy, *saves_copy_button, *saves_copied, *saves_restore, *saves_restore_sub, *saves_choose, *saves_restored;
     const char *support, *support_sub;
     const char *mouse_look, *mouse_look_sub, *mouse_speed, *mouse_speed_sub, *mouse_invert, *mouse_invert_sub;
+    const char *camera_back, *camera_back_sub, *camera_back_now, *camera_back_after, *camera_back_never;
     const char *vsync, *vsync_sub;
     const char *upscaling, *upscaling_sub, *upscaling_checking, *upscaling_missing, *profile, *profile_sub, *profile_dlaa,
         *profile_quality, *profile_balanced, *profile_performance;
@@ -185,6 +186,7 @@ const Texts kEnglish = {
     "Support the project", "Free, and always will be. A thank-you keeps it going.",
     "Mouse look", "The mouse moves the camera", "Mouse speed", "How fast the camera turns with the mouse",
     "Invert up and down", "Moving the mouse up looks down",
+    "Camera goes back", "Behind Spider-Man by itself, after the mouse stops", "At once", "After %g s", "Never",
     "VSync", "On: the picture never tears, but a slow PC may skip frames",
     "Upscaling", "NVIDIA DLSS: the game drawn smaller and made sharp at your screen's size", "Checking whether this graphics card has DLSS...",
     "DLSS needs an NVIDIA RTX graphics card and its driver", "Profile", "Drawn at %dp, brought to %dp", "Native (DLAA)", "Quality",
@@ -272,6 +274,7 @@ const Texts kItalian = {
     "Visuale col mouse", "Il mouse muove la telecamera", "Velocit\xC3\xA0 del mouse",
     "Quanto in fretta gira la telecamera col mouse",
     "Inverti su e gi\xC3\xB9", "Muovendo il mouse in su la telecamera guarda in gi\xC3\xB9",
+    "La telecamera torna indietro", "Da sola dietro Spider-Man, quando il mouse si ferma", "Subito", "Dopo %g s", "Mai",
     "VSync", "Acceso: l'immagine non si taglia mai, ma su un PC lento pu\xC3\xB2 saltare dei fotogrammi",
     "Upscaling", "NVIDIA DLSS: il gioco disegnato pi\xC3\xB9 piccolo e reso nitido alla grandezza dello schermo",
     "Controllo se questa scheda video ha DLSS...", "DLSS richiede una scheda video NVIDIA RTX e il suo driver", "Profilo",
@@ -356,6 +359,7 @@ const Texts kPortuguese = {
     "C\xC3\xA2mera com o mouse", "O mouse move a c\xC3\xA2mera", "Velocidade do mouse",
     "Qu\xC3\xA3o r\xC3\xA1pido a c\xC3\xA2mera gira com o mouse",
     "Inverter cima e baixo", "Mover o mouse para cima olha para baixo",
+    "A c\xC3\xA2mera volta", "Sozinha para tr\xC3\xA1s do Spider-Man, quando o mouse para", "Na hora", "Ap\xC3\xB3s %g s", "Nunca",
     "VSync", "Ligado: a imagem nunca se corta, mas um PC lento pode pular quadros",
     "Upscaling", "NVIDIA DLSS: o jogo desenhado menor e deixado nítido no tamanho da sua tela",
     "Verificando se esta placa de vídeo tem DLSS...", "O DLSS precisa de uma placa de vídeo NVIDIA RTX e do seu driver", "Perfil",
@@ -439,6 +443,7 @@ const Texts kSpanish = {
     "C\xC3\xA1mara con el rat\xC3\xB3n", "El rat\xC3\xB3n mueve la c\xC3\xA1mara", "Velocidad del rat\xC3\xB3n",
     "Lo r\xC3\xA1pido que gira la c\xC3\xA1mara con el rat\xC3\xB3n",
     "Invertir arriba y abajo", "Mover el rat\xC3\xB3n hacia arriba mira hacia abajo",
+    "La c\xC3\xA1mara vuelve", "Sola detr\xC3\xA1s de Spider-Man, cuando el rat\xC3\xB3n se para", "Enseguida", "Tras %g s", "Nunca",
     "VSync", "Activado: la imagen nunca se corta, pero un PC lento puede saltarse fotogramas",
     "Escalado", "NVIDIA DLSS: el juego dibujado más pequeño y nítido al tamaño de tu pantalla",
     "Comprobando si esta tarjeta gráfica tiene DLSS...", "DLSS necesita una tarjeta gráfica NVIDIA RTX y su controlador", "Perfil",
@@ -2346,7 +2351,7 @@ void Launcher::page_settings() {
     ImVec2 defaults_size;
     if (small_button(t.defaults, ImVec2(origin_.x, origin_.y + cursor_), "##defaults", &defaults_size)) {
         for (const char* key : {"game_language", "hero_skin", "frame_rate", "vsync", "time_of_day", "volume", "launcher_music", "pause_in_background",
-                                "rumble", "gamma", "brightness", "mouse_look", "mouse_sensitivity", "mouse_invert",
+                                "rumble", "gamma", "brightness", "mouse_look", "mouse_sensitivity", "mouse_invert", "mouse_camera_hold",
                                 "widescreen", "fullscreen", "fps_counter", "render_scale", 
                                 "anisotropy", "gpu_vertices", "sharp_2d", "sharp_textures", "draw_distance", "hud_aspect", "field_of_view",
                                 "letterbox", "motion_blur", "effects", "sharpen", "bloom",
@@ -2409,6 +2414,17 @@ void Launcher::page_controls() {
         row(t.mouse_invert, t.mouse_invert_sub);
         int invert = setting("mouse_invert") != 0 ? 1 : 0;
         if (segmented("##mouse_invert", toggle, 2, &invert)) set_setting("mouse_invert", static_cast<float>(invert));
+        // How long the camera stays where the mouse left it (issue 14: only in sm2port.ini, and with no "never"). A time
+        // of the player's own in the file stays, named in the middle choice.
+        row(t.camera_back, t.camera_back_sub);
+        const float hold = setting("mouse_camera_hold");
+        static float seconds = setting_default("mouse_camera_hold");
+        if (hold > 0) seconds = hold;
+        char after[32];
+        std::snprintf(after, sizeof(after), t.camera_back_after, seconds);
+        const char* returns[] = {t.camera_back_now, after, t.camera_back_never};
+        int back = hold < 0 ? 2 : hold > 0 ? 1 : 0;
+        if (segmented("##mouse_camera_hold", returns, 3, &back)) set_setting("mouse_camera_hold", back == 0 ? 0 : back == 1 ? seconds : -1);
     } else if (controls_tab_ == 2) {
         page_pad_buttons(row_height, column);
     } else {
