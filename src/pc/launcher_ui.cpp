@@ -493,7 +493,10 @@ ImU32 fade(ImU32 colour, float alpha = 1) {
     const float a = static_cast<float>((colour >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha * g_alpha, 0.0f, 1.0f);
     return (colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
 }
-ImU32 mix(ImU32 a, ImU32 b, float t) {
+// Never inlined: in mc3port's Launcher::tabs, the same as here, the release's compiler (MSVC 14.44, x86) kept t on a stack
+// aligned to 8 bytes and read it with an instruction that needs 16, so opening Settings crashed
+// (tools/check_stack_alignment.ps1 looks for it).
+__declspec(noinline) ImU32 mix(ImU32 a, ImU32 b, float t) {
     return ImGui::ColorConvertFloat4ToU32(ImLerp(ImGui::ColorConvertU32ToFloat4(a), ImGui::ColorConvertU32ToFloat4(b), t));
 }
 float ease_out(float t) {

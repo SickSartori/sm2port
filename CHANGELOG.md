@@ -99,6 +99,9 @@
 
 ### Fixed
 
+- **Opening Settings can no longer close the launcher or the game** (found in mc3port, where it did in the builds made on
+  GitHub; not seen in sm2port, which has the same code): the release's compiler could read a value from the stack in a way
+  that depends on who asks for it. The code is written so that it cannot, and every package is checked for it.
 - **Saves left in another folder are really found**: the question before the game starts, added in 0.1.5, never came up,
   because the launcher looked for the saves one folder above the one the game writes them in. If you changed the way
   you install or start sm2port, it now tells you where your earlier saves are and offers to copy them, once.
