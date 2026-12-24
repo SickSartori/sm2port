@@ -8,6 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,7 @@ std::filesystem::path g_file;
 std::map<std::string, float> g_values;
 std::map<std::string, float> g_start_values;  // settings_freeze
 std::map<std::string, std::string> g_texts;
+std::mutex g_texts_mutex;  // the game's thread reads hero_skin_folder while the launcher or the in-game menu writes
 
 std::string environment_name(const char* key) {
     std::string name = "SM2_";
@@ -145,6 +147,7 @@ void settings_load(const std::filesystem::path& file) {
     }
     std::ifstream in(file);
     std::string line;
+    std::lock_guard<std::mutex> lock(g_texts_mutex);
     while (std::getline(in, line)) {
         const std::string key = line_key(line);
         if (key.empty()) continue;
@@ -183,6 +186,7 @@ float setting_at_start(const char* key) {
 }
 
 std::string setting_text(const char* key) {
+    std::lock_guard<std::mutex> lock(g_texts_mutex);
     const auto found = g_texts.find(key);
     return found != g_texts.end() ? found->second : std::string();
 }
@@ -225,7 +229,10 @@ void save_line(const char* key, const std::string& value, const char* comment) {
 }  // namespace
 
 void setting_save_text(const char* key, const std::string& value) {
-    g_texts[key] = value;
+    {
+        std::lock_guard<std::mutex> lock(g_texts_mutex);
+        g_texts[key] = value;
+    }
     const char* comment = nullptr;
     for (const TextSetting& s : kTextSettings) {
         if (std::strcmp(s.key, key) == 0) comment = s.comment;

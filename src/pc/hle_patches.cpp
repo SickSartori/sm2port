@@ -742,13 +742,12 @@ void patch_view(const Xbe& xbe) {
 // or SPIDEY_UNMASKED in AMALGA_XB.PAK, and give its model to the hero; "spiderman" brings the suit back). Only the
 // model changes: the scripts' Peter scenes also take away swinging, crawling and the rest (PUNY_HUMAN and others),
 // which is not done here. Called as a script calls it, from hle_frame: a fake script context whose stack holds the
-// name. About two seconds after a new hero appears, or after the game reads the suit's pack again (a level, a save
+// name. Two seconds of play after a new hero appears, or after the game reads the suit's pack again (a level, a save
 // or the end of a mission that changed the costume: the hero is in the suit again, maybe at the same address), and
 // at once when the setting changes. A mission that changes the costume itself keeps its own meanwhile.
 constexpr uint32_t kChangeCostume = 0x002F4090;  // World 0x2F4390
-constexpr uint32_t kHeroWorld = 0x004F6C08;      // World 0x4F6EA8: pointer; the hero at +0x1AC
-constexpr uint32_t kCostumeWorld = 0x00500BF0;   // World 0x500E90: pointer, what the costume change runs on
-constexpr int kCostumeSettleFrames = 120;
+constexpr uint32_t kReadsHero = 0x0007B41B;      // World 0x7B71B: takes the hero, at +0x1AC of the world
+constexpr ULONGLONG kCostumeSettleMs = 2000;
 const char* const kHeroSkins[] = {"spiderman", "peter_parker", "spidey_unmasked"};
 using ScriptCommand = uint8_t(__stdcall*)(void* context, uint32_t unused);
 ScriptCommand g_change_costume = nullptr;
@@ -767,9 +766,25 @@ void patch_hero_skin(const Xbe& xbe) {
         log_line("HLE: costume change at %08X does not match this XBE, setting hero_skin does nothing", kChangeCostume);
         return;
     }
+    // The two pointers are in the uninitialised data, with no bytes to check there: taken from code that reads them.
+    const auto pointer_read = [&](uint32_t site, const std::vector<uint8_t>& before, const std::vector<uint8_t>& after) {
+        uint32_t pointer = 0;
+        const uint32_t code = find_address(xbe, site, before);
+        const auto operand = static_cast<uint32_t>(before.size());
+        if (code && find_address(xbe, site + operand + 4, after)) {
+            std::memcpy(&pointer, reinterpret_cast<const void*>(static_cast<uintptr_t>(code + operand)), 4);
+        }
+        return reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(pointer));
+    };
+    // mov eax,[world]; mov ecx,[eax+1ACh]; mov edx,[ecx]; call [edx+104h]
+    g_hero_world = pointer_read(kReadsHero, {0xA1}, {0x8B, 0x88, 0xAC, 0x01, 0x00, 0x00, 0x8B, 0x11, 0xFF, 0x92, 0x04, 0x01});
+    // In the costume change, what it runs on: mov ecx,[pointer]; mov dword ptr [esp+18h],0
+    g_costume_world = pointer_read(kChangeCostume + 0x3F, {0x8B, 0x0D}, {0xC7, 0x44, 0x24, 0x18, 0x00, 0x00, 0x00, 0x00});
+    if (!g_hero_world || !g_costume_world) {
+        log_line("HLE: the hero or the costume change's world not found in this XBE, setting hero_skin does nothing");
+        return;
+    }
     g_change_costume = reinterpret_cast<ScriptCommand>(static_cast<uintptr_t>(address));
-    g_hero_world = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(build_address(xbe, kHeroWorld)));
-    g_costume_world = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(build_address(xbe, kCostumeWorld)));
     log_line("HLE: costume change at %08X", address);
 }
 
@@ -822,14 +837,17 @@ void apply_hero_skin() {
         }
     }
     static uint32_t hero_seen = 0;
-    static int frames = 0;
+    static ULONGLONG last = 0, played = 0;  // ms; how long the game has run with this hero
     static int worn = 0;  // what the port last gave this hero; a new one starts in the suit
     const uint32_t world = *g_hero_world;
     const uint32_t hero = world ? *reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(world) + 0x1AC) : 0;
-    if (hero != hero_seen || g_suit_again.exchange(false)) hero_seen = hero, frames = 0, worn = 0;
+    if (hero != hero_seen || g_suit_again.exchange(false)) hero_seen = hero, played = 0, worn = 0;
+    const ULONGLONG now = GetTickCount64();
+    const ULONGLONG passed = std::min<ULONGLONG>(now - last, 100);  // a load or a pause between two frames is not play
+    last = now;
     if (!hero || !*g_costume_world || game_paused()) return;
-    if (frames < kCostumeSettleFrames) {
-        ++frames;
+    if (played < kCostumeSettleMs) {
+        played += passed;
         return;
     }
     const int skin = folder_shown.empty() ? std::clamp(static_cast<int>(setting("hero_skin")), 0, 2) : folder_base;
