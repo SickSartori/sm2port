@@ -177,6 +177,13 @@
 - **The missions' markers stay on their place** with the wider view or a field of view other than 100%: the game
   places them for a 90-degree, 4:3 view, so they were drawn away from it (at 150%, in the sky). The arrow of one out
   of the picture is near the picture's edge at any shape, and the minimap is no longer too narrow at 21:9.
+- **Crash after entering your name with the draw distance above 200% on the European disc in French, German and
+  Spanish** (reported on RecompLauncher): the longer list of near objects that 0.2.3 brought does not fit that disc's
+  build, so the game's own list of 750 still ran past its end. There the distance now stops at 200%. The same
+  crash, at the same instruction, was made on the World disc by leaving the list as that disc has it, and is gone with
+  the limit; not tried on that disc itself.
+- **No double speed at 120 fps on that same disc**: the game's step could not be set for 120 fps there, but the screen's
+  rate was raised all the same. It now plays at 60 fps.
 
 ## 0.2.3 (2026-12-02)
 

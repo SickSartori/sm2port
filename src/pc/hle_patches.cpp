@@ -853,8 +853,19 @@ std::vector<uint8_t> float_bytes(std::initializer_list<float> values) {
     return bytes;
 }
 
+// Whether every "near objects" patch fits this build: with any of them missing the lists keep the game's 750 entries.
+bool near_objects_lists_grow(const Xbe& xbe) {
+    return std::all_of(std::begin(kPatches), std::end(kPatches), [&](const Patch& patch) {
+        return std::strncmp(patch.name, "near objects", 12) != 0 || find_address(xbe, patch.address, patch.original);
+    });
+}
+
 void patch_draw_distance(const Xbe& xbe) {
-    const float s = std::clamp(setting_at_start("draw_distance"), 50.0f, 300.0f) / 100;  // 300: the most tried
+    float s = std::clamp(setting_at_start("draw_distance"), 50.0f, 300.0f) / 100;  // 300: the most tried
+    if (s > 2 && !near_objects_lists_grow(xbe)) {
+        log_line("HLE: draw distance kept at 200%%: the near objects lists cannot grow on this XBE");
+        s = 2;
+    }
     if (s == 1) return;
     if (const uint32_t table = find_address(xbe, kFadeTable, float_bytes({1, 20, 20, 400, 400, 1}))) {
         auto* e = reinterpret_cast<float*>(static_cast<uintptr_t>(table));
@@ -879,6 +890,9 @@ void patch_draw_distance(const Xbe& xbe) {
 }
 
 }  // namespace
+
+// Set once the game's step is made for 120 fps, before the GPU's thread starts.
+static bool g_blanks_at_120 = false;
 
 bool hle_wide_shape() { return g_wide_shape; }
 
@@ -911,6 +925,8 @@ uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
     }
 }
 
+bool hle_blanks_at_120() { return g_blanks_at_120; }
+
 void apply_hle_patches(const Xbe& xbe) {
     // The game's frame rate mode (0x4BF698, never written: 1 = 29.97 fps, a frame every second blank; 0 = 59.94 fps,
     // one every blank). The blanks stay at 60 Hz, so at 0 the game draws and steps 60 times a second; when a frame
@@ -927,6 +943,7 @@ void apply_hle_patches(const Xbe& xbe) {
             std::memcpy(original.data(), &rate, sizeof(rate));
             if (const uint32_t constant = setting_at_start("frame_rate") >= 120 ? find_address(xbe, 0x0048F158, original) : 0) {
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(constant)) = rate * 2;
+                g_blanks_at_120 = true;
                 log_line("HLE: frame rate at %08X set to 119.88 fps", constant);
                 // Two places take seconds from the blank of the last swap times 1/60 (0x46689C), not from the step:
                 // the renderer's time (0x344290) and a repeating one, of which 0x307C9A keeps the fraction. At 120 Hz
@@ -946,7 +963,7 @@ void apply_hle_patches(const Xbe& xbe) {
                     }
                 }
             } else if (setting_at_start("frame_rate") >= 120) {
-                log_line("HLE: frame rate constant not found, the game would run at double speed at 120 fps");
+                log_line("HLE: frame rate constant not found, the game stays at 60 fps");
             }
         } else {
             log_line("HLE: frame rate mode not found, the game stays at 29.97 fps");
