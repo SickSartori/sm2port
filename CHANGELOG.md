@@ -78,6 +78,9 @@
   installer, keeps it only if its SHA-256 is the release's and it is signed by the same publisher as the running
   program, and starts it when you press Install. If that cannot be done, your browser downloads it as before. The
   portable and Linux packages are updated as before. It shows from the update after this one.
+- **Quit in the launcher asks first**, on a page of its own as in the in-game menu (found in mc3port).
+- **The window cannot be made smaller than 800x585** (found in mc3port): below that the menu's page covered the logo and
+  the buttons.
 
 ### Improved
 

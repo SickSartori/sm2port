@@ -506,7 +506,7 @@ float ease_out(float t) {
 
 // Everything scales with the window, designed on 1600x900: by its height, unless the logo, the menu and the page's
 // column (1230 design px side by side) need a smaller size to fit its width. Below 0.65 text would be too small to
-// read (very small windows crop).
+// read: the window is never smaller than that needs, 800x585 (nv2a.cpp, WM_GETMINMAXINFO).
 float launcher_scale(float width, float height) { return std::max(0.65f, std::min(width / 1230.0f, height / 900.0f)); }
 
 // Any of keys pressed this frame (with key repeat).
@@ -796,7 +796,7 @@ public:
     void set_disc_path(const std::filesystem::path& path) { disc_path_ = path; }
 
 private:
-    // In game, kPlay is the pause page and kQuit the page that exits the game.
+    // In game, kPlay is the pause page. kQuit is the page that asks before leaving, here and in game.
     enum class Page { kPlay, kSettings, kControls, kAbout, kLauncher, kQuit };
 
     bool start_graphics();
@@ -2980,9 +2980,7 @@ void Launcher::panel(float now, float since) {
             case Page::kControls: page_controls(); break;
             case Page::kAbout: page_about(); break;
             case Page::kLauncher: page_launcher(); break;
-            case Page::kQuit:
-                if (in_game_) page_exit();
-                break;
+            case Page::kQuit: page_exit(); break;
         }
     }
     ImGui::PopStyleVar();
@@ -3098,13 +3096,12 @@ void Launcher::leave_page_on_left() {
 }
 
 // The menu on the left: one item per page, the current one on a leaning red bar. Moving the mouse over an item opens
-// its page; Quit (launcher) and Resume (game) act when pressed. Keyboard and controller: up and down move through the
+// its page; Resume (game) acts when pressed. Keyboard and controller: up and down move through the
 // items (and their pages), right enters the page, Enter or A acts or enters.
 void Launcher::side_menu(float now, float since, const char* const* labels, const Page* targets, int count) {
-    const auto action_only = [&](int i) { return targets[i] == Page::kQuit && !in_game_; };
     const auto select = [&](int i) {
         menu_cursor_ = i;
-        if (!action_only(i) && page_ != targets[i]) {
+        if (page_ != targets[i]) {
             page_ = targets[i];
             page_since_ = now;
         }
@@ -3112,8 +3109,6 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
     const auto act = [&](int i) {
         if (in_game_ && targets[i] == Page::kPlay) {
             resume();
-        } else if (!in_game_ && targets[i] == Page::kQuit) {
-            done_ = true;
         } else if (!in_game_ && targets[i] == Page::kPlay && disc_) {
             play_ = done_ = true;
         } else {
@@ -3121,7 +3116,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
             focus_panel_ = true;
         }
     };
-    if (menu_cursor_ >= count || (!action_only(menu_cursor_) && targets[menu_cursor_] != page_)) {
+    if (menu_cursor_ >= count || targets[menu_cursor_] != page_) {
         for (int i = 0; i < count; ++i) {
             if (targets[i] == page_) menu_cursor_ = i;
         }
@@ -3133,7 +3128,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
             select((menu_cursor_ + 1) % count);
         } else if (key_pressed({ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_GamepadFaceDown})) {
             act(menu_cursor_);
-        } else if (key_pressed({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight}) && !action_only(menu_cursor_)) {
+        } else if (key_pressed({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight})) {
             menu_has_focus_ = false;
             focus_panel_ = true;
         }
@@ -3144,11 +3139,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
         const bool next = key_pressed({ImGuiKey_GamepadR1, ImGuiKey_E, ImGuiKey_PageDown});
         if (previous || next) {
             if (!menu_has_focus_) back_to_menu();
-            int i = menu_cursor_;
-            do {
-                i = (i + (next ? 1 : count - 1)) % count;
-            } while (action_only(i));
-            select(i);
+            select((menu_cursor_ + (next ? 1 : count - 1)) % count);
         }
     }
     for (int i = 0; i < count; ++i) {
@@ -3176,9 +3167,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
             select(i);
             act(i);
         }
-        // The current page's item, or Quit while the cursor is on it.
-        const bool current = action_only(menu_cursor_) ? menu_cursor_ == i : targets[i] == page_;
-        const float on = anim(ImGui::GetID(labels[i]), current);
+        const float on = anim(ImGui::GetID(labels[i]), targets[i] == page_);
         const float shift = px(16) * on;
         const float bar = measure(black_, px(36), labels[i]).x + px(64);  // the label plus padding
         const ImVec2 b(a.x + bar * on + shift, a.y + px(54));
@@ -3727,9 +3716,14 @@ void Launcher::page_paused() {
 
 void Launcher::page_exit() {
     const Texts& t = T();
-    title(t.exit_game);
-    lead(t.exit_lead);
+    title(in_game_ ? t.exit_game : t.quit);
+    if (in_game_) lead(t.exit_lead);
+    else cursor_ += px(20);
     if (big_button(t.exit_now, "##exit", false)) {
+        if (!in_game_) {
+            done_ = true;
+            return;
+        }
         log_line("game menu: exit");
         end_process(0);
     }
