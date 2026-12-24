@@ -31,6 +31,10 @@
   textures and a `skin.ini` that names the costume they paint; the models stay the game's. "Skins folder...", last under
   Hero in the launcher, makes the folder and opens it, with a template to copy: its README lists every texture of the
   three costumes by name and size, and how to get the originals from your disc.
+- **sm2port's own logo**, as mc3port has: the game's name in the same letters, redrawn sharp, with a "PC PORT" tag under
+  it, on the title screen, behind the menus before the game and in the launcher, where the name was only written. The
+  title picture still comes from your disc: only the logo is laid over it. A picture of your own in `textures_replace`
+  wins. The program's icon and the installer's pictures say "PC PORT" too.
 
 ### Changed
 

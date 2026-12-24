@@ -1163,8 +1163,10 @@ void Launcher::resize_if_needed() {
     scale_ = launcher_scale(static_cast<float>(width), static_cast<float>(height));
 }
 
-// A background picture (a JPEG in the DLL's resources) as a texture, through Windows' image decoders.
-ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, const std::vector<char>& file) {
+}  // namespace
+
+std::vector<uint8_t> resource_picture(int id, const GUID& format, uint32_t& picture_width, uint32_t& picture_height) {
+    const std::vector<char> file = load_font_resource(id);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICStream> stream;
@@ -1177,13 +1179,23 @@ ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, const std
         FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(const_cast<char*>(file.data())), static_cast<DWORD>(file.size()))) ||
         FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
         FAILED(decoder->GetFrame(0, &frame)) || FAILED(factory->CreateFormatConverter(&converter)) ||
-        FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
-                                     WICBitmapPaletteTypeCustom)) ||
+        FAILED(converter->Initialize(frame.Get(), format, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) ||
         FAILED(converter->GetSize(&width, &height)) || !width || !height) {
-        return nullptr;
+        return {};
     }
     std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
-    if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data()))) return nullptr;
+    if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data()))) return {};
+    picture_width = width, picture_height = height;
+    return pixels;
+}
+
+namespace {
+
+// A picture in the DLL's resources (a background, the logo) as a texture.
+ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, int id) {
+    uint32_t width = 0, height = 0;
+    const std::vector<uint8_t> pixels = resource_picture(id, GUID_WICPixelFormat32bppRGBA, width, height);
+    if (pixels.empty()) return nullptr;
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
@@ -1200,11 +1212,12 @@ ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, const std
     return view;
 }
 
-// Once, on the first frame outside the game (inside it the game is the background): the pictures, in random order.
+// The logo at the first frame; outside the game (inside it the game is the background) the pictures too, in random order.
 void Launcher::upload_art() {
+    if (!logo_) logo_ = picture_texture(device_.Get(), IDR_LOGO);
     if (!artwork_.empty() || in_game_) return;
     for (int id = IDR_LAUNCHER_BG_FIRST; id < IDR_LAUNCHER_BG_FIRST + IDR_LAUNCHER_BG_COUNT; ++id) {
-        if (ComPtr<ID3D11ShaderResourceView> view = picture_texture(device_.Get(), load_font_resource(id))) artwork_.push_back(view);
+        if (ComPtr<ID3D11ShaderResourceView> view = picture_texture(device_.Get(), id)) artwork_.push_back(view);
     }
     std::shuffle(artwork_.begin(), artwork_.end(), std::mt19937(std::random_device{}()));
     slide_ = 0;
@@ -2823,12 +2836,12 @@ void Launcher::frame(float now, float dt) {
     after_frame(now, since);
 }
 
-// The logo (from the disc) or the name, and the port's tag under it.
+// The logo, or the name if Windows cannot read the picture, and the port's tag under it.
 void Launcher::header(float since) {
     g_alpha = ease_out(since / 1.0f);
     const ImVec2 logo_at(px(86), px(54) - px(30) * (1 - g_alpha));
     if (logo_) {
-        list_->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(logo_.Get())), logo_at, ImVec2(logo_at.x + px(460), logo_at.y + px(115)),
+        list_->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(logo_.Get())), logo_at, ImVec2(logo_at.x + px(500), logo_at.y + px(84.5f)),
                         ImVec2(0, 0), ImVec2(1, 1), fade(IM_COL32_WHITE));
     } else {
         text(black_, px(64), logo_at, kInk, "SPIDER-MAN");

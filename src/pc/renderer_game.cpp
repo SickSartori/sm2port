@@ -3,19 +3,25 @@
 #include "pc/renderer_game.h"
 
 #include <windows.h>
+#include <wincodec.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <unordered_set>
 #include <vector>
 
 #include "pc/game_pause.h"
+#include "launcher_resources.h"
 #include "pc/hle_patches.h"
+#include "pc/launcher_ui.h"
 #include "pc/log.h"
 #include "pc/renderer_d3d11.h"
 #include "pc/settings.h"
+#include "pc/texture_upscale.h"
+#include "pc/title_logo.h"
 
 namespace xport::pc {
 namespace {
@@ -254,7 +260,27 @@ void renderer_game_clear(const SurfaceState& surface, uint32_t channels, int&, i
 
 bool renderer_game_enlarge(const TextureDescriptor&) { return false; }
 
-bool renderer_game_texture(const TextureDescriptor&, const uint8_t*, uint32_t, TextureImage&) { return false; }
+// The game's name is painted in its title picture (512x256), in colour on the title screen and in blue behind the menus
+// before the game. sm2port's logo goes over it, the same letters sharp with "PC PORT" under them (tools/make_logo.py). A
+// picture of the player's own in textures_replace wins, and one these names do not match (another disc's) is left alone.
+bool renderer_game_texture(const TextureDescriptor&, const uint8_t* memory, uint32_t bytes, TextureImage& image) {
+    if (image.width != 512 || image.height != 256) return false;
+    const uint64_t hash = renderer_texture_hash(memory, bytes);
+    if (hash != 0x915D240637D50939 && hash != 0x5023B9FABCBF7705) return false;
+    const auto start = std::chrono::steady_clock::now();
+    uint32_t width = 0, height = 0;
+    const std::vector<uint8_t> logo = resource_picture(IDR_TITLE_LOGO, GUID_WICPixelFormat32bppBGRA, width, height);
+    static const bool sharp = setting_at_start("sharp_2d") != 0;  // as the renderer enlarges the other flat pictures
+    std::vector<TextureImage> larger;
+    if (sharp) larger = upscale_2d_texture(image);
+    TextureImage picture = larger.empty() ? texture_bgra(image) : std::move(larger.front());
+    if (logo.empty() || picture.layout != TextureLayout::Bgra8) return false;
+    lay_over(picture, logo, width, height);
+    image = std::move(picture);
+    log_line("renderer: sm2port's logo on the title picture %016llX (%lld ms)", static_cast<unsigned long long>(hash),
+             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+    return true;
+}
 
 // Called on the GPU thread only, as renderer_game_narrowing.
 void renderer_game_draw(const SurfaceState& surface, const DrawState& state, float alpha_reference[4]) {
