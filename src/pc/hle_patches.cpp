@@ -510,6 +510,24 @@ void patch_field_of_view(const Xbe& xbe) {
     scale_field_of_view();
 }
 
+// The game registers its video modes by a mask of bits (World 0x34EFB0): 1 = NTSC 4:3, 2 = PAL 4:3, 4 = NTSC 16:9,
+// 8 = PAL 16:9, 10h = 480p... and asks for 13h, no 16:9 one (World 0x28E0D3). On a PAL console, as the port says it is,
+// it takes the last PAL mode of the list (World 0x34F6C0), so its camera stayed 4:3 and the port showed that picture
+// stretched to 16:9 (issue 13). With widescreen on the PAL 16:9 mode is registered too: the same 640x576 picture, with
+// the camera's shape 16/9 (World 0x344A1C).
+constexpr uint32_t kVideoModesMask = 0x0028DDD3;  // World 0x28E0D3: push 13h; call 34EFB0h
+
+void patch_video_modes(const Xbe& xbe) {
+    if (setting_at_start("widescreen") == 0) return;
+    const uint32_t address = find_address(xbe, kVideoModesMask, {0x6A, 0x13, 0xE8, 0xD6, 0x0E, 0x0C, 0x00});
+    if (!address) {
+        log_line("HLE: video modes at %08X do not match this XBE, the game's camera stays 4:3", kVideoModesMask);
+        return;
+    }
+    reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address))[1] = 0x1B;
+    log_line("HLE: video modes at %08X: PAL 16:9 registered too", address);
+}
+
 // Setting widescreen 2: the camera's shape in the game's widescreen mode, 16/9, read once (World 0x344A20) into the
 // camera; its perspective keeps the vertical angle, so the screen's wider shape (renderer_aspect) widens the view to
 // the sides.
@@ -559,7 +577,7 @@ constexpr uint32_t kQuarterPi = 0x004778C4;              // World 0x477BA4
 constexpr uint32_t kThreeQuarters = 0x00475988;          // World 0x475C68
 constexpr uint32_t kMinusThreeQuarters = 0x00453888;     // World 0x453B68
 constexpr uint32_t kGameFieldOfView = 0x004B28C4;        // World 0x4B2B64
-constexpr uint32_t kRenderState = 0x0050BB50;            // World 0x50BDF0: pointer; the camera's shape at +0x20C
+constexpr uint32_t kCameraShape = 0x00344707;            // World 0x344A07: mov eax,[video mode]; mov cl,[eax+0Dh]
 constexpr float kCullMargin = 1.03f;
 constexpr float kQuarterPiValue = 0.78539753f;           // the game's own
 
@@ -571,16 +589,16 @@ volatile float g_cull_top_bottom = kQuarterPiValue;
 volatile float g_cull_corner_up = 0.75f;
 volatile float g_cull_corner_down = -0.75f;
 const volatile float* g_game_fov = nullptr;
-float* const volatile* g_render_state = nullptr;
+const uint8_t* const volatile* g_video_mode = nullptr;
 
 void update_view_culling() {
     if (!g_culling_patched) return;
     const float scale = std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
-    float shape = 4.0f / 3.0f;
-    if (g_render_state && *g_render_state) {
-        const float camera = *reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(*g_render_state) + 0x20C);
-        if (camera > 0.5f && camera < 8) shape = camera;
-    }
+    // The camera's shape as the game sets it (World 0x344A07): from the chosen video mode's wide flag. Not from the
+    // camera's own copy ([World 0x50BDF0] + 0x20C): that pointer is null while the game reads the controllers, when this
+    // runs, and the planes stayed those of 4:3 whatever the picture was.
+    const bool wide = g_video_mode && *g_video_mode && (*g_video_mode)[0x0D];
+    const float shape = !wide ? 4.0f / 3.0f : g_wide_shape ? renderer_aspect() : 16.0f / 9.0f;
     float fov = g_game_fov ? *g_game_fov : 1.0f;
     if (!(fov > 0.05f && fov < 3)) fov = 1;
     // tan of the half angles of the picture: across from the game's angle (with the port's field of view), and the
@@ -653,7 +671,17 @@ void patch_view(const Xbe& xbe) {
     }
     for (const Site& site : sites) redirect(site.name, site.site, site.original, operand(site.value));
     g_game_fov = reinterpret_cast<const volatile float*>(static_cast<uintptr_t>(build_address(xbe, kGameFieldOfView)));
-    g_render_state = reinterpret_cast<float* const volatile*>(static_cast<uintptr_t>(build_address(xbe, kRenderState)));
+    if (const uint32_t address = build_address(xbe, kCameraShape)) {
+        const auto* code = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(address));
+        static const uint8_t kFlag[] = {0x8A, 0x48, 0x0D};
+        uint32_t mode = 0;
+        std::memcpy(&mode, code + 1, 4);
+        if (code[0] == 0xA1 && std::memcmp(code + 5, kFlag, sizeof(kFlag)) == 0) {
+            g_video_mode = reinterpret_cast<const uint8_t* const volatile*>(static_cast<uintptr_t>(mode));
+        } else {
+            log_line("HLE: camera's shape at %08X does not match this XBE, culling stays that of 4:3", kCameraShape);
+        }
+    }
     g_culling_patched = true;
     update_view_culling();
     log_line("HLE: view culling follows the field of view and the picture's shape");
@@ -899,6 +927,7 @@ void apply_hle_patches(const Xbe& xbe) {
         log_line("HLE: game clock not found, no fixed time of day");
     }
     patch_motion_blur(xbe);
+    patch_video_modes(xbe);
     patch_wide_shape(xbe);
     patch_view(xbe);
     patch_field_of_view(xbe);

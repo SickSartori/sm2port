@@ -80,7 +80,8 @@
 - **True 16:9**: the game's widescreen mode kept the width of its 4:3 view and showed less above and below, which
   looked like a 4:3 picture stretched. The view now keeps the height of 4:3 and widens to the sides (at 16:9, 106
   degrees across instead of 90), and the same at 21:9 and wider. `wide_view = 0` in `sm2port.ini` brings back the
-  game's own way.
+  game's own way. On the World disc the game's widescreen mode was never on at all, only its 4:3 picture stretched
+  (issue 13): it now is.
 
 ### Fixed
 
