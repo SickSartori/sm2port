@@ -103,6 +103,7 @@ struct Texts {
         *pad_lead, *press_pad, *reset_pad;
     const char *back_to_launcher, *back_to_launcher_sub, *back_to_launcher_button, *menu_launcher;
     const char *saves_title, *saves_lead, *saves_backup_note, *saves_there, *saves_here, *saves_use, *saves_keep, *saves_failed;
+    const char *saves_copy, *saves_copy_button, *saves_copied, *saves_restore, *saves_restore_sub, *saves_choose, *saves_restored;
     const char *support, *support_sub;
     const char *mouse_look, *mouse_look_sub, *mouse_speed, *mouse_speed_sub, *mouse_invert, *mouse_invert_sub;
     const char *vsync, *vsync_sub;
@@ -180,6 +181,7 @@ const Texts kEnglish = {
     "Saves found", "Your saves from before are in another folder, and the game does not see them from here. Copy them here to go on from where you were; the other folder stays as it is.",
     "The saves already here are kept in the saves_backup folder.", "Last played there", "Last played here",
     "Copy my saves", "Go on without them", "They could not be copied: close what uses them and try again.",
+    "Back up your saves", "Back up", "Backup %s made", "Restore a backup", "The current ones become a backup", "Choose", "Backup %s restored",
     "Support the project", "Free, and always will be. A thank-you keeps it going.",
     "Mouse look", "The mouse moves the camera", "Mouse speed", "How fast the camera turns with the mouse",
     "Invert up and down", "Moving the mouse up looks down",
@@ -265,6 +267,7 @@ const Texts kItalian = {
     "Salvataggi trovati", "I tuoi salvataggi di prima sono in un'altra cartella, e da qui il gioco non li vede. Copiali qui per continuare da dove eri; l'altra cartella resta com'\xC3\xA8.",
     "I salvataggi gi\xC3\xA0 presenti qui vengono conservati nella cartella saves_backup.", "Ultima partita l\xC3\xAC", "Ultima partita qui",
     "Copia i miei salvataggi", "Continua senza", "Non \xC3\xA8 stato possibile copiarli: chiudi ci\xC3\xB2 che li usa e riprova.",
+    "Copia dei salvataggi", "Copia", "Copia %s fatta", "Ripristina una copia", "Quelli attuali diventano una copia", "Scegli", "Copia %s ripristinata",
     "Sostieni il progetto", "Gratis, e lo rester\xC3\xA0. Un grazie lo fa andare avanti.",
     "Visuale col mouse", "Il mouse muove la telecamera", "Velocit\xC3\xA0 del mouse",
     "Quanto in fretta gira la telecamera col mouse",
@@ -348,6 +351,7 @@ const Texts kPortuguese = {
     "Saves encontrados", "Seus saves de antes estão em outra pasta, e daqui o jogo não os vê. Copie-os para cá para continuar de onde parou; a outra pasta fica como está.",
     "Os saves que já estão aqui ficam guardados na pasta saves_backup.", "Último jogo lá", "Último jogo aqui",
     "Copiar meus saves", "Continuar sem eles", "Não foi possível copiá-los: feche o que os usa e tente de novo.",
+    "Cópia dos saves", "Copiar", "Cópia %s feita", "Restaurar uma cópia", "Os atuais viram uma cópia", "Escolher", "Cópia %s restaurada",
     "Apoie o projeto", "Gratuito, e sempre será. Um obrigado o mantém vivo.",
     "C\xC3\xA2mera com o mouse", "O mouse move a c\xC3\xA2mera", "Velocidade do mouse",
     "Qu\xC3\xA3o r\xC3\xA1pido a c\xC3\xA2mera gira com o mouse",
@@ -430,6 +434,7 @@ const Texts kSpanish = {
     "Partidas encontradas", "Tus partidas de antes están en otra carpeta, y desde aquí el juego no las ve. Cópialas aquí para seguir donde lo dejaste; la otra carpeta se queda como está.",
     "Las partidas que ya están aquí se conservan en la carpeta saves_backup.", "Última partida allí", "Última partida aquí",
     "Copiar mis partidas", "Seguir sin ellas", "No se pudieron copiar: cierra lo que las usa y vuelve a intentarlo.",
+    "Copia de las partidas", "Copiar", "Copia %s hecha", "Restaurar una copia", "Las actuales pasan a ser una copia", "Elegir", "Copia %s restaurada",
     "Apoya el proyecto", "Gratis, y siempre lo será. Un gracias lo mantiene vivo.",
     "C\xC3\xA1mara con el rat\xC3\xB3n", "El rat\xC3\xB3n mueve la c\xC3\xA1mara", "Velocidad del rat\xC3\xB3n",
     "Lo r\xC3\xA1pido que gira la c\xC3\xA1mara con el rat\xC3\xB3n",
@@ -888,6 +893,8 @@ private:
     void page_move_data();
     void page_other_saves();
     void other_saves_done(const char* answer);
+    void read_saves();
+    void saves_rows();
     bool update_available();
     bool installed_copy();
     void page_wizard();
@@ -965,6 +972,10 @@ private:
     // The page offering to copy the saves found in another folder (other_saves.h), before the game can start.
     std::optional<OtherSaves> other_saves_;
     bool other_saves_failed_ = false;
+    // The Game tab's rows on the saves: read at the start and after each copy, not every frame.
+    OtherSaves saves_here_;
+    std::vector<OtherSaves> saves_backups_;
+    std::string saves_line_, restore_line_;  // how the last backup and the last restore went
     bool questions_only_ = false;  // opened for that page alone: the game starts after the answer
     int wizard_step_ = 0;
     int rebinding_ = -1;
@@ -1889,24 +1900,25 @@ void Launcher::page_move_data() {
     cursor_ += px(52);
 }
 
+std::string date_text(std::filesystem::file_time_type time) {
+    const std::time_t seconds = std::chrono::system_clock::to_time_t(
+        std::chrono::time_point_cast<std::chrono::system_clock::duration>(std::chrono::clock_cast<std::chrono::system_clock>(time)));
+    std::tm local{};
+    localtime_s(&local, &seconds);
+    char text[32] = {};
+    std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &local);
+    return text;
+}
+
 // Saves in another data folder, asked once: nothing else is on the screen, so the game never starts without an answer.
 void Launcher::page_other_saves() {
     const Texts& t = T();
     const OtherSaves& other = *other_saves_;
-    const auto when = [](std::filesystem::file_time_type time) {
-        const std::time_t seconds = std::chrono::system_clock::to_time_t(
-            std::chrono::time_point_cast<std::chrono::system_clock::duration>(std::chrono::clock_cast<std::chrono::system_clock>(time)));
-        std::tm local{};
-        localtime_s(&local, &seconds);
-        char text[32] = {};
-        std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &local);
-        return std::string(text);
-    };
     title(t.saves_title);
     lead(other_saves_failed_ ? t.saves_failed : t.saves_lead);
     const std::u8string folder = other.folder.u8string();
-    std::string facts = std::string(folder.begin(), folder.end()) + "\n" + t.saves_there + ": " + when(other.newest);
-    if (other.any_here) facts += std::string("\n") + t.saves_here + ": " + when(other.newest_here);
+    std::string facts = std::string(folder.begin(), folder.end()) + "\n" + t.saves_there + ": " + date_text(other.newest);
+    if (other.any_here) facts += std::string("\n") + t.saves_here + ": " + date_text(other.newest_here);
     if (other.also_here) facts += std::string("\n") + t.saves_backup_note;
     lead(facts.c_str());
     if (big_button(t.saves_use, "##saves_use", true)) {
@@ -1931,9 +1943,50 @@ void Launcher::other_saves_done(const char* answer) {
     const std::u8string folder = other_saves_->folder.u8string();
     other_saves_answered(data_directory(), std::string(answer) + " " + std::string(folder.begin(), folder.end()));
     other_saves_.reset();
+    read_saves();
     wizard_ = !disc_;
     page_since_ = static_cast<float>(ImGui::GetTime());
     if (questions_only_ && disc_) play_ = done_ = true;
+}
+
+void Launcher::read_saves() {
+    saves_here_ = saves_in(data_directory());
+    saves_backups_ = saves_backups(data_directory());
+}
+
+// The player's backups of the saves. Not in the game's menu: the game has its files open.
+void Launcher::saves_rows() {
+    const Texts& t = T();
+    const auto done = [](const char* format, const OtherSaves& backup) {
+        char line[96];
+        std::snprintf(line, sizeof(line), format, backup.folder.filename().string().c_str());
+        return std::string(line);
+    };
+    if (!saves_here_.saves.empty()) {
+        const std::string played = std::string(t.saves_here) + ": " + date_text(saves_here_.newest);
+        if (button_row(t.saves_copy, saves_line_.empty() ? played.c_str() : saves_line_.c_str(), t.saves_copy_button, "##saves_copy")) {
+            const bool copied = back_up_saves(data_directory());
+            read_saves();
+            saves_line_ = copied && !saves_backups_.empty() ? done(t.saves_copied, saves_backups_.front()) : t.saves_failed;
+            restore_line_.clear();
+            log_line("launcher: backup of the saves: %s", copied ? "made" : "failed");
+        }
+    }
+    if (saves_backups_.empty()) return;
+    row(t.saves_restore, restore_line_.empty() ? t.saves_restore_sub : restore_line_.c_str());
+    std::vector<std::string> labels{t.saves_choose};
+    for (const OtherSaves& backup : saves_backups_) labels.push_back(backup.folder.filename().string() + " \xC2\xB7 " + date_text(backup.newest));
+    std::vector<const char*> items;
+    for (const std::string& label : labels) items.push_back(label.c_str());
+    int chosen = 0;
+    if (combo("##saves_restore", items.data(), static_cast<int>(items.size()), &chosen) && chosen > 0) {
+        const OtherSaves backup = saves_backups_[chosen - 1];
+        const bool restored = use_other_saves(data_directory(), backup);
+        read_saves();
+        restore_line_ = restored ? done(t.saves_restored, backup) : t.saves_failed;
+        saves_line_.clear();
+        log_line("launcher: backup %s of the saves: %s", backup.folder.filename().string().c_str(), restored ? "restored" : "not restored");
+    }
 }
 
 // The settings a PC like this one gets at the first start and from the Apply button, and a line saying which: the
@@ -2121,6 +2174,7 @@ void Launcher::page_settings() {
             set_setting("rumble", std::round(rumble));
             gamepad_set_rumble_scale(setting("rumble") / 100.0f);  // in the game, from its next request
         }
+        if (!in_game_) saves_rows();
     } else if (settings_tab_ == 1) {
         if (system_.height > 0 &&
             button_row(t.auto_config, auto_line_.empty() ? system_line_.c_str() : auto_line_.c_str(), t.auto_apply, "##auto")) {
@@ -3868,6 +3922,7 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
     disc_ = find_game_disc(exe_directory_, disc_problem_);
     move_prompt_ = old_data_in_use();
     other_saves_ = pending_other_saves();
+    read_saves();
     wizard_ = !disc_ || move_prompt_ || other_saves_;
     focus_panel_ = move_prompt_ || other_saves_;  // Move now, or Copy my saves, already selected: one press of A
     if (setting("check_updates") != 0) update_thread_ = std::thread(check_for_updates, &updates_);

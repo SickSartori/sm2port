@@ -5,6 +5,8 @@
 // player who changes the way the game is installed or started gets a new, empty folder, and the saves seem lost. Before
 // the game starts, the launcher says where they are and offers to copy them, once: after the answer it does not ask
 // again.
+//
+// The same copy, both ways, makes the player's backups and puts them back (Settings > Game).
 
 #include <filesystem>
 #include <optional>
@@ -27,9 +29,19 @@ struct OtherSaves {
 std::optional<OtherSaves> find_other_saves(const std::filesystem::path& data,
                                            const std::vector<std::filesystem::path>& others);
 
-// Copies them here. A save of the same name here is first moved to `data`\saves_backup\<n>, never deleted; the other
-// folder is left as it is. False if something could not be copied: what was here is put back.
+// Copies them here. A save of the same name here is first moved to a new backup, never deleted; the other folder is
+// left as it is. False if something could not be copied: what was here is put back.
 bool use_other_saves(const std::filesystem::path& data, const OtherSaves& other);
+
+// The saves of a data folder: `folder`, `saves` and `newest`.
+OtherSaves saves_in(const std::filesystem::path& data);
+
+// The backups, the last made first: `data`\saves_backup\<number>, each laid out as a data folder, so use_other_saves
+// puts one back.
+std::vector<OtherSaves> saves_backups(const std::filesystem::path& data);
+
+// Copies the saves of `data` to a new backup. False without saves, or if something could not be copied: nothing is left.
+bool back_up_saves(const std::filesystem::path& data);
 
 // The player has answered: `answer` is written in other_saves.txt, and find_other_saves finds nothing from then on.
 void other_saves_answered(const std::filesystem::path& data, const std::string& answer);

@@ -7,7 +7,7 @@
 namespace xport::pc {
 namespace {
 
-constexpr char kAnswerFile[] = "other_saves.txt";
+constexpr char kAnswerFile[] = "other_saves.txt", kBackups[] = "saves_backup", kPartial[] = ".copying";
 
 // The console's E: drive, below xbox_hdd (host_path_of in kernel_io.cpp).
 const std::filesystem::path kSaves = std::filesystem::path("Partition1") / "UDATA";
@@ -21,7 +21,7 @@ std::vector<std::filesystem::path> saves_of(const std::filesystem::path& data) {
         std::error_code ignored;
         if (!title.is_directory(ignored)) continue;
         for (const auto& save : std::filesystem::directory_iterator(title.path(), ignored)) {
-            if (save.is_directory(ignored)) saves.push_back(kSaves / title.path().filename() / save.path().filename());
+            if (save.is_directory(ignored) && save.path().extension() != kPartial) saves.push_back(kSaves / title.path().filename() / save.path().filename());
         }
     }
     std::sort(saves.begin(), saves.end());
@@ -44,6 +44,24 @@ std::filesystem::file_time_type newest_of(const std::filesystem::path& data, con
     std::filesystem::file_time_type newest = std::filesystem::file_time_type::min();  // no file
     for (const std::filesystem::path& save : saves) newest = std::max(newest, newest_file(data / "xbox_hdd" / save));
     return newest;
+}
+
+// The numbers of the backups, the last made first.
+std::vector<int> backup_numbers(const std::filesystem::path& data) {
+    std::vector<int> numbers;
+    std::error_code error;
+    std::filesystem::directory_iterator item(data / kBackups, error);
+    for (; !error && item != std::filesystem::directory_iterator(); item.increment(error)) {
+        const std::wstring name = item->path().filename().wstring();
+        if (name.size() < 9 && name.find_first_not_of(L"0123456789") == std::wstring::npos) numbers.push_back(std::stoi(name));
+    }
+    std::sort(numbers.rbegin(), numbers.rend());
+    return numbers;
+}
+
+std::filesystem::path next_backup(const std::filesystem::path& data) {
+    const std::vector<int> numbers = backup_numbers(data);
+    return data / kBackups / std::to_string(numbers.empty() ? 1 : numbers.front() + 1);
 }
 
 bool same_folder(const std::filesystem::path& a, const std::filesystem::path& b) {
@@ -99,7 +117,7 @@ bool use_other_saves(const std::filesystem::path& data, const OtherSaves& other)
         const std::filesystem::path source = other.folder / "xbox_hdd" / save, target = data / "xbox_hdd" / save;
         // Copied under another name first: a copy that fails halfway never takes the place of a save.
         std::filesystem::path partial = target;
-        partial += ".copying";
+        partial += kPartial;
         std::filesystem::remove_all(partial, error);
         std::filesystem::create_directories(target.parent_path(), error);
         std::filesystem::copy(source, partial, std::filesystem::copy_options::recursive, error);
@@ -111,12 +129,8 @@ bool use_other_saves(const std::filesystem::path& data, const OtherSaves& other)
         }
         Done item{target, {}};
         if (std::filesystem::exists(target, error)) {
-            if (backup.empty()) {
-                for (int number = 1; backup.empty() || std::filesystem::exists(backup, error); ++number) {
-                    backup = data / "saves_backup" / std::to_string(number);
-                }
-            }
-            item.kept = backup / save;
+            if (backup.empty()) backup = next_backup(data);
+            item.kept = backup / "xbox_hdd" / save;
             std::filesystem::create_directories(item.kept.parent_path(), error);
             backup_folders.push_back(item.kept.parent_path());
             std::filesystem::rename(target, item.kept, error);
@@ -138,6 +152,31 @@ bool use_other_saves(const std::filesystem::path& data, const OtherSaves& other)
         done.push_back(item);
     }
     return true;
+}
+
+OtherSaves saves_in(const std::filesystem::path& data) {
+    OtherSaves found{data, saves_of(data)};
+    found.newest = newest_of(data, found.saves);
+    return found;
+}
+
+std::vector<OtherSaves> saves_backups(const std::filesystem::path& data) {
+    std::vector<OtherSaves> backups;
+    for (const int number : backup_numbers(data)) {
+        OtherSaves backup = saves_in(data / kBackups / std::to_string(number));
+        if (!backup.saves.empty()) backups.push_back(std::move(backup));
+    }
+    return backups;
+}
+
+bool back_up_saves(const std::filesystem::path& data) {
+    const OtherSaves here = saves_in(data);
+    const std::filesystem::path backup = next_backup(data);
+    std::error_code error;
+    if (here.saves.empty() || std::filesystem::exists(backup, error) || error) return false;
+    if (use_other_saves(backup, here)) return true;
+    std::filesystem::remove_all(backup, error);
+    return false;
 }
 
 void other_saves_answered(const std::filesystem::path& data, const std::string& answer) {

@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Backups of your saves, from the launcher** (Settings, Game; the idea is from WebBug2): one button copies them to a
+  new numbered folder in `saves_backup`, and a list puts one back. The saves a restore replaces become a backup
+  themselves, so nothing is lost by choosing the wrong one.
+
 - **System Link's network card, experimental and off by default** (setting `system_link = 1`; found in mc3port, where
   two copies on one PC listed, hosted and joined a match): the game's own network driver has a card to talk to, its
   frames travelling in UDP on your local network, or, with `system_link_transport = 1`, to a tunnel program such as

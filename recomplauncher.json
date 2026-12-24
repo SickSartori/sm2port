@@ -39,7 +39,8 @@
     "label": "Checking that Direct3D 11 starts on this PC (a few seconds)"
   },
   "saves": [
-    "{install}/xbox_hdd"
+    "{install}/xbox_hdd",
+    "{install}/saves_backup"
   ],
   "config": [
     {

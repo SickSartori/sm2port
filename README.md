@@ -114,6 +114,10 @@ If your saves are in one of these folders and the game now uses another (you mov
 say), it tells you before starting and offers to copy them: the saves already in use go to `saves_backup`, nothing is
 deleted, and the question comes only once (delete `other_saves.txt` to be asked again).
 
+Settings, Game in the launcher backs up your saves and restores a backup. Each backup is a numbered folder in
+`saves_backup`; the saves a restore replaces become a new backup, so you can always go back. They are on the same disk
+as the game's files: copy `saves_backup` elsewhere to be safe from a broken disk.
+
 ### Linux (experimental, not tried yet)
 
 sm2port is a Windows program; like [mc3port](https://github.com/SickSartori/mc3port#linux-experimental), which uses the
