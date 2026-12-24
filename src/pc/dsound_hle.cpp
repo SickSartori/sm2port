@@ -633,28 +633,48 @@ HRESULT32 __stdcall BufferPlay(uint32_t self, uint32_t, uint32_t, uint32_t flags
     return kOk;
 }
 
+// 1 PAUSE, 2 SYNCHPLAYBACK, with which the game resumes (see StreamPause). The game pauses its buffers when its pause
+// menu opens.
+HRESULT32 __stdcall BufferPause(uint32_t self, uint32_t pause) {
+    GameLock lock(audio_lock());
+    Voice* voice = voice_of(self);
+    trace_voice(*voice, "pause", pause);
+    voice->paused = pause == 1 || pause == 3;
+    return kOk;
+}
+
+void stop_buffer(Voice& voice) {
+    voice.playing = false;
+    voice.paused = false;
+    voice.envelope_stage = EnvelopeStage::kOff;
+}
+
 HRESULT32 __stdcall BufferStop(uint32_t self) {
     GameLock lock(audio_lock());
     Voice* voice = voice_of(self);
     trace_voice(*voice, "stop", 0);
-    voice->playing = false;
-    voice->envelope_stage = EnvelopeStage::kOff;
+    stop_buffer(*voice);
     return kOk;
 }
 
 // DSBSTOPEX_ENVELOPE fades out with the envelope's release, DSBSTOPEX_RELEASEWAVEFORM leaves the loop and plays on
 // to the end; with both (what XACT uses) the voice ends with whichever comes first. A voice whose envelope is off
-// (SetEG mode 0) has no release to play: it just leaves the loop and plays to the end.
+// (SetEG mode 0) has no release to play: it just leaves the loop and plays to the end. A paused voice is silent and
+// would never get to its end: it stops at once. The game frees a channel it has stopped only once its buffer is neither
+// playing nor paused (0x38C642 in the World build).
 HRESULT32 __stdcall BufferStopEx(uint32_t self, uint32_t, uint32_t, uint32_t flags) {
     GameLock lock(audio_lock());
     Voice* voice = voice_of(self);
     trace_voice(*voice, "stopex", flags);
+    if (voice->paused) {
+        stop_buffer(*voice);
+        return kOk;
+    }
     if (flags & kStopExReleaseWaveform) voice->looping = false;
     if ((flags & kStopExEnvelope) && voice->envelope.enabled) {
         if (voice->playing) release_voice(*voice);
     } else if (!(flags & kStopExReleaseWaveform)) {
-        voice->playing = false;
-        voice->envelope_stage = EnvelopeStage::kOff;
+        stop_buffer(*voice);
     }
     return kOk;
 }
@@ -815,7 +835,6 @@ void __cdecl unidentified_call(uint32_t id, const uint32_t* args) {
     }
 
 UNIDENTIFIED(Unidentified0, 0, 0)       // 4373F6: like DoWork, without the global
-UNIDENTIFIED(Unidentified1, 1, 8)       // 438553: buffer Pause(self, 2) (the stream one is 4385BA)
 UNIDENTIFIED(Unidentified3, 3, 0x0C)    // 438F4E: buffer method, 2 arguments
 UNIDENTIFIED(Unidentified4, 4, 0x0C)    // 438F6E: buffer method, 2 arguments
 UNIDENTIFIED(Unidentified5, 5, 0x10)    // 438F8E: buffer method, 3 arguments
@@ -859,6 +878,7 @@ const Redirect kRedirects[] = {
     R(0x4384F3, BufferPlay),
     R(0x438517, BufferStop),
     R(0x43852F, BufferStopEx),
+    R(0x438553, BufferPause),
     R(0x43856F, BufferSetLoopRegion),
     R(0x43858F, BufferGetStatus),
     R(0x4384BB, VoiceSetEnvelopeNotFilter),
@@ -879,7 +899,6 @@ const Redirect kRedirects[] = {
     R(0x439646, VoiceSetFormat),
     // Not identified yet.
     R(0x4373F6, Unidentified0),
-    R(0x438553, Unidentified1),
     R(0x438F4E, Unidentified3),
     R(0x438F6E, Unidentified4),
     R(0x438F8E, Unidentified5),

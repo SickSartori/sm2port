@@ -72,6 +72,9 @@
 
 ### Fixed
 
+- **Sound effects stop under the game's pause menu** and go on from there when you leave it: the call with which the
+  game pauses a sound effect did nothing, so a sound playing in a loop could be heard for as long as the menu was
+  open. Music and voices already stopped.
 - **No sound device no longer stops the sounds for good**: with no speakers or headphones plugged in (or all
   disabled), the sounds were never mixed, so streamed sounds never ended and the game could wait for them. They now
   move on in time, silently (the same fix as mc3port, where the game froze at a race).
