@@ -69,6 +69,10 @@
 - **The game's drawing commands are read in blocks also after it goes back to the start of its buffer** (found in
   mc3port, where it took about 10% off the time per draw of the thread that limits slower PCs; not measured in
   Spider-Man 2): until then that stretch was read one word at a time.
+- **True 16:9**: the game's widescreen mode kept the width of its 4:3 view and showed less above and below, which
+  looked like a 4:3 picture stretched. The view now keeps the height of 4:3 and widens to the sides (at 16:9, 106
+  degrees across instead of 90), and the same at 21:9 and wider. `wide_view = 0` in `sm2port.ini` brings back the
+  game's own way.
 
 ### Fixed
 
@@ -135,6 +139,9 @@
   the GPU was reading and the words around it. This is a safeguard, not a fix: the cause is not found yet. The same
   words are now written when the commands are read out of step in another way (a call inside a call, a command the GPU
   does not know, a jump outside the memory).
+- **Nothing disappears at the sides of the screen**: the game chooses what to draw for a 90-degree, 4:3 view, so with
+  a field of view above 100%, or the wider view, cars, people and props near the sides were left out. That choice
+  now follows the picture's real angle and shape.
 
 ## 0.2.3 (2026-12-02)
 
