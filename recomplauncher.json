@@ -77,6 +77,17 @@
       "defaults": { "game_language": "0" }
     },
     {
+      "id": "hero",
+      "label": "Hero",
+      "help": "Only the look changes: every move stays. A skin of your own, chosen in sm2port's launcher, goes over this.",
+      "choices": [
+        { "label": "Spider-Man", "set": { "hero_skin": "0" } },
+        { "label": "Peter Parker", "set": { "hero_skin": "1" } },
+        { "label": "Spider-Man (Unmasked)", "set": { "hero_skin": "2" } }
+      ],
+      "defaults": { "hero_skin": "0" }
+    },
+    {
       "id": "frame_rate",
       "label": "Frame rate",
       "help": "30 is the Xbox's own; 60 is smoother and needs a PC that handles twice the work; 120 needs a fast processor and a screen of 120 Hz or more.",

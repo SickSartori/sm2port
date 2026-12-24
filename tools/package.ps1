@@ -73,6 +73,7 @@ if ($From) {
     # shipped_shader_file). Made again from play before a release: files of shaders no longer used are only space.
     New-Item -ItemType Directory -Force "$stage\shader_cache" | Out-Null
     Copy-Item shader_cache/*.cso "$stage\shader_cache"
+    Copy-Item skin_template "$stage\skin_template" -Recurse
     # README.txt: the short guide (what you need, first start, where the files are), with the version filled in and
     # Windows line endings, so that Notepad shows it properly.
     $readme = ((Get-Content tools/package_readme.txt -Raw).Replace("<version>", $version) -replace "`r?`n", "`r`n")
@@ -85,7 +86,9 @@ if ($From) {
     Copy-Item external/xport/third_party/rl_achievements/third_party/cjson/LICENSE "$stage\licenses\cjson-LICENSE.txt"
 }
 
-$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in ".iso", ".xbe", ".xiso", ".log", ".ini" }
+# The one .ini of ours: the skins' template.
+$template = Join-Path (Resolve-Path $stage) "skin_template\skin.ini"
+$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in ".iso", ".xbe", ".xiso", ".log", ".ini" -and $_.FullName -ne $template }
 if ($forbidden) { throw "not for the package: $($forbidden.Name -join ', ')" }
 
 if ($Sign) { Sign-File "$stage\sm2.exe", "$stage\sm2runtime.dll" }

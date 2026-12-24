@@ -6,19 +6,17 @@
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "pc/exec_memory.h"
 #include "pc/game_pause.h"
+#include "pc/hero_skins.h"
 #include "pc/log.h"
 #include "pc/nv2a.h"
-#include "pc/paths.h"
 #include "pc/renderer_d3d11.h"
 #include "pc/settings.h"
 
@@ -748,7 +746,6 @@ void patch_view(const Xbe& xbe) {
 constexpr uint32_t kChangeCostume = 0x002F4090;  // World 0x2F4390
 constexpr uint32_t kReadsHero = 0x0007B41B;      // World 0x7B71B: takes the hero, at +0x1AC of the world
 constexpr ULONGLONG kCostumeSettleMs = 2000;
-const char* const kHeroSkins[] = {"spiderman", "peter_parker", "spidey_unmasked"};
 using ScriptCommand = uint8_t(__stdcall*)(void* context, uint32_t unused);
 ScriptCommand g_change_costume = nullptr;
 const volatile uint32_t* g_hero_world = nullptr;
@@ -788,53 +785,21 @@ void patch_hero_skin(const Xbe& xbe) {
     log_line("HLE: costume change at %08X", address);
 }
 
-// Custom skins: skins\<name> beside sm2.exe (or in the data folder), chosen by name (setting hero_skin_folder). The folder's pictures replace the
-// game's textures of the same hashes, as textures_replace does (renderer_replacement_folder: taken at the renderer's
-// next frame, the textures made again); its skin.ini names the costume they paint ("base = spiderman", "peter_parker"
-// or "spidey_unmasked"; Spider-Man without one), which the costume change puts on as for the built-in choices.
-int skin_base(const std::string& folder) {
-    // The game's folder first, as for its textures (renderer_replacement_folder reads both, the data folder's over it).
-    std::ifstream in(program_directory() / "skins" / folder / "skin.ini");
-    if (!in) in.open(data_directory() / "skins" / folder / "skin.ini");
-    const auto trim = [](std::string text) {
-        const size_t begin = text.find_first_not_of(" \t\r");
-        const size_t end = text.find_last_not_of(" \t\r");
-        return begin == std::string::npos ? std::string() : text.substr(begin, end - begin + 1);
-    };
-    for (std::string line; std::getline(in, line);) {
-        const size_t equals = line.find('=');
-        if (equals == std::string::npos || line[0] == '#' || line[0] == ';') continue;
-        std::string key = trim(line.substr(0, equals)), value = trim(line.substr(equals + 1));
-        for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        for (char& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (key != "base") continue;
-        for (int i = 0; i < 3; ++i) {
-            if (value == kHeroSkins[i]) return i;
-        }
-        log_line("HLE: skin %s: base %s unknown (spiderman, peter_parker or spidey_unmasked): Spider-Man", folder.c_str(),
-                 value.c_str());
-    }
-    return 0;
-}
-
 void apply_hero_skin() {
     // The costume change runs the game's frames while its pack loads, and they come back here.
     static bool changing = false;
     if (!g_change_costume || changing) return;
-    // The skin folder, checked twice a second (the launcher changes it while the game runs): its textures at once,
-    // whatever the hero is doing; its costume below, with the built-in choices.
-    static std::string folder_shown;
-    static int folder_base = 0;
-    static uint32_t checks = 0;
-    if (checks++ % 30 == 0) {
-        const std::string folder = setting_text("hero_skin_folder");
-        if (folder != folder_shown) {
-            folder_shown = folder;
-            folder_base = folder.empty() ? 0 : skin_base(folder);
-            renderer_replacement_folder(folder.empty() ? "" : ("skins\\" + folder).c_str());
-            log_line("HLE: hero skin %s%s", folder.empty() ? "none" : folder.c_str(),
-                     folder.empty() ? "" : (std::string(" on ") + kHeroSkins[folder_base]).c_str());
-        }
+    // A skin of the player's own (the launcher changes it while the game runs): its textures at once, whatever the hero
+    // is doing; its costume below, with the built-in choices.
+    static std::string skin_shown;
+    static int skin_costume = -1;
+    if (const std::string name = setting_text("hero_skin_folder"); name != skin_shown) {
+        skin_shown = name;
+        const std::optional<HeroSkin> skin = hero_skin(hero_skin_places(), name);
+        skin_costume = skin ? skin->costume : -1;
+        renderer_replacement_folder(skin ? skin->textures.c_str() : "");
+        if (skin) log_line("HLE: hero skin %s on %s", name.c_str(), kHeroCostumes[skin->costume]);
+        else log_line("HLE: hero skin %s%s", name.empty() ? "none" : name.c_str(), name.empty() ? "" : " not found");
     }
     static uint32_t hero_seen = 0;
     static ULONGLONG last = 0, played = 0;  // ms; how long the game has run with this hero
@@ -850,23 +815,23 @@ void apply_hero_skin() {
         played += passed;
         return;
     }
-    const int skin = folder_shown.empty() ? std::clamp(static_cast<int>(setting("hero_skin")), 0, 2) : folder_base;
-    if (skin == worn) return;
-    worn = skin;
+    const int costume = skin_costume >= 0 ? skin_costume : std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
+    if (costume == worn) return;
+    worn = costume;
     // The script context's stack pointer (+0x104) is just past the name, as the script interpreter leaves it.
     alignas(16) static uint8_t context[0x200];
     static uint32_t stack[2];
-    stack[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kHeroSkins[skin]));
+    stack[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kHeroCostumes[costume]));
     const auto top = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&stack[1]));
     std::memcpy(context + 0x104, &top, sizeof(top));
-    log_line("HLE: hero costume %s", kHeroSkins[skin]);
+    log_line("HLE: hero costume %s", kHeroCostumes[costume]);
     changing = true;
     g_changing_costume = true;
     g_change_costume(context, 0);
     g_changing_costume = false;
     changing = false;
     g_suit_again = false;  // the port's own reads of the suit's pack, if any
-    log_line("HLE: hero costume %s done", kHeroSkins[skin]);
+    log_line("HLE: hero costume %s done", kHeroCostumes[costume]);
 }
 
 // Setting draw_distance (percent; 100 = like the game), applied at start. Two read-only tables of the game, scaled:

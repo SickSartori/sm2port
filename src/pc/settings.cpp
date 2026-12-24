@@ -87,7 +87,7 @@ struct TextSetting {
 const TextSetting kTextSettings[] = {
     {"disc_image", "Your Spider-Man 2 disc image (.iso or .cci; of an image split in parts, any part). Filled in when you choose it; empty = ask."},
     {"keyboard", "Keyboard keys for controller 1 (Windows virtual-key codes); change them in the launcher. Empty = defaults."},
-    {"hero_skin_folder", "A custom skin: the name of a folder in skins, beside this file, with its textures (16-digit names, as the game's textures dump gives them) and a skin.ini whose line base = spiderman, peter_parker or spidey_unmasked says which costume it paints. Empty = hero_skin."},
+    {"hero_skin_folder", "A skin of your own: the name of a folder in skins, beside this file (skin_template there tells how to make one). Empty = hero_skin."},
     {"controller", "The controllers' buttons moved around (game button:your controller's button); change them in the launcher. Empty = as on the pad."},
     {"system_link_remote", "Where the tunnel program listens when system_link_transport is 1, as address:port (XLink Kai: 127.0.0.1:34523). Empty = that."},
     {"system_link_local", "Where the game listens for the tunnel program when system_link_transport is 1, as address:port. Empty = port 9368 (on this PC only if the tunnel program is on this PC); set it to give two copies on one PC a port each."},

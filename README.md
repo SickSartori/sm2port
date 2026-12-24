@@ -62,13 +62,14 @@ Direct3D 11), the sound chip (on XAudio2) and the controllers (on SDL3, keyboard
 
 Compared with the console:
 
-- **True 16:9**: the game's own widescreen mode, with a wider view and no black bars. The full picture of the PAL game is
-  shown (576 lines).
+- **True 16:9**: the view keeps the height of 4:3 and widens to the sides, with no black bars. The full picture of the
+  PAL game is shown (576 lines).
 - **30 fps like the Xbox, or 60 fps** (in the launcher's settings; 60 needs a PC that handles twice the work).
 - **Higher internal resolution** (up to 4K, or as many lines as your screen) with anisotropic filtering.
 - **Modern effects**, all optional: light glow, sharpening, colour, vignette and ambient occlusion (F10 switches them on
   and off to compare).
 - **The game's motion blur can be switched off**, if you prefer a still picture in fast moves and attacks.
+- **The hero's look**: Spider-Man, Peter Parker, Spider-Man unmasked, or skins of your own.
 - **Keyboard and mouse**, with the mouse moving the camera, and Xbox controllers for the first player.
 - **A launcher** that checks your disc and holds the settings, and an **in-game menu** (F1, or Back+Start on a
   controller) that pauses the game.
@@ -181,7 +182,8 @@ there). Language, frame rate, VSync, aspect ratio and resolution apply the next 
 | Game language | the game's own languages for your release, by default like Windows |
 | Frames per second | 30 like the Xbox, 60, or 120 for a fast processor and a screen of 120 Hz or more (the game keeps its speed; where the PC cannot keep up, fewer frames are shown) |
 | VSync | off by default: frames are shown at once, and the picture can tear (a horizontal line where two frames meet) in fast camera moves. On: it never tears, but a PC that cannot keep up may skip frames |
-| Aspect ratio | 16:9 (the game's widescreen mode), 4:3, or 21:9: your screen's own shape when it is wider than 16:9 (21:9, 32:9), with the view widened to the sides; films and loading screens stay 16:9, with bars at the sides |
+| Aspect ratio | 16:9 (as high as 4:3 and wider to the sides; `wide_view = 0` in `sm2port.ini` for the Xbox's, as wide as 4:3 with less above and below), 4:3, or 21:9: your screen's own shape when it is wider than 16:9 (21:9, 32:9), with the view widened to the sides; films and loading screens stay 16:9, with bars at the sides |
+| Hero | Spider-Man, Peter Parker or Spider-Man unmasked; only the look changes. A skin of your own is a folder of repainted textures: "Skins folder...", in the launcher, opens the place for it with a template and its instructions |
 | Time of day | the game's own clock, or always dawn, day, sunset or night |
 | Round HUD in 16:9 | the health ring keeps its shape in 16:9 instead of stretching |
 | Sharp textures | off by default: the textures of streets, buildings and people enlarged two times with their edges kept, sharper from close; they take more graphics memory and sharpen a few seconds after a place loads |

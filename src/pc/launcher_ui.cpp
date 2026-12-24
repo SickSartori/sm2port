@@ -38,6 +38,7 @@
 #include "pc/crash_report.h"
 #include "pc/game_pause.h"
 #include "pc/gamepad.h"
+#include "pc/hero_skins.h"
 #include "pc/input_hle.h"
 #include "pc/keyboard_bindings.h"
 #include "pc/launcher_music.h"
@@ -2009,6 +2010,19 @@ void Launcher::page_play() {
     }
 }
 
+// The folder of the player's own skins in Explorer: made here, when asked for, with the template to copy.
+void open_skins_folder() {
+    const std::filesystem::path folder = data_directory() / "skins";
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    if (!error) {
+        std::filesystem::copy(program_directory() / kSkinTemplate, folder / kSkinTemplate,
+                              std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing, error);
+    }
+    if (error) log_line("launcher: skins folder: %s", error.message().c_str());
+    ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 void Launcher::page_settings() {
     const Texts& t = T();
     const float now = static_cast<float>(ImGui::GetTime());
@@ -2045,65 +2059,31 @@ void Launcher::page_settings() {
         }
         if (combo("##language", names, 6, &index)) set_setting("game_language", static_cast<float>(kLanguages[index]));
         row(in_language("Hero", "Eroe", "Her\xC3\xB3i", "H\xC3\xA9roe"),
-            in_language("The look only: all of Spider-Man's moves stay. Custom skins: folders in skins",
-                        "Solo l'aspetto: restano tutte le mosse. Skin personali: cartelle in skins",
-                        "S\xC3\xB3 a apar\xC3\xAAncia: ficam todos os movimentos. Skins pr\xC3\xB3prias: pastas em skins",
-                        "Solo el aspecto: se mantienen todos los movimientos. Skins propias: carpetas en skins"));
-        // The game's three costumes, then the custom skins: the folders in skins beside sm2.exe, and in the data folder
-        // (looked at again every 2 s, so a skin copied there shows up without a restart).
+            in_language("Only the look: every move stays", "Solo l'aspetto: le mosse restano tutte",
+                        "S\xC3\xB3 a apar\xC3\xAAncia: os movimentos ficam", "Solo el aspecto: los movimientos se mantienen"));
+        // The game's three costumes, the player's own skins (looked for again every 2 s: one copied there shows up without
+        // a restart) and, in the launcher, their folder.
         static std::vector<std::string> folders;
         static ULONGLONG listed = 0;
         if (!listed || GetTickCount64() - listed > 2000) {
             listed = GetTickCount64();
-            folders.clear();
-            std::error_code error;
-            const std::filesystem::path skins_folder = program_directory() / "skins";
-            std::filesystem::create_directories(skins_folder, error);
-            if (!std::filesystem::exists(skins_folder / "README.txt", error)) {
-                if (FILE* readme = _wfopen((skins_folder / "README.txt").c_str(), L"wb")) {
-                    static const char kReadme[] =
-                        "Custom skins for the hero\r\n"
-                        "=========================\r\n\r\n"
-                        "Each folder here is a skin; its name shows up under Hero on the launcher's Game page (and in\r\n"
-                        "the in-game menu), and choosing it swaps the hero's look at once.\r\n\r\n"
-                        "A skin repaints one of the game's three costumes. In its folder:\r\n"
-                        "- skin.ini, with the line  base = spiderman  (or peter_parker, or spidey_unmasked)\r\n"
-                        "- the repainted textures, as PNG or JPG, each named after the game texture it replaces.\r\n\r\n"
-                        "To get the game's textures and their names: start the game once with the environment variable\r\n"
-                        "SM2_DUMP_TEXTURE=all (in a command prompt: set SM2_DUMP_TEXTURE=all, then sm2.exe), wear the\r\n"
-                        "costume you want to repaint, and quit. Every texture the game drew is now in textures_dump, in\r\n"
-                        "the data folder (Documents\\sm2port, or beside sm2.exe for a portable copy), named\r\n"
-                        "<16 hex digits>.png. Copy the costume's ones into your skin's folder, repaint them (any size;\r\n"
-                        "keep the names), and choose the skin.\r\n\r\n"
-                        "Skins can also go in a skins folder in the data folder.\r\n"
-                        "Only textures change: the models stay the game's.\r\n";
-                    std::fwrite(kReadme, 1, sizeof(kReadme) - 1, readme);
-                    std::fclose(readme);
-                }
-            }
-            for (const std::filesystem::path& place : {skins_folder, data_directory() / "skins"}) {
-                for (const auto& entry : std::filesystem::directory_iterator(place, error)) {
-                    if (!entry.is_directory(error)) continue;
-                    try {
-                        const std::string name = entry.path().filename().string();
-                        if (std::find(folders.begin(), folders.end(), name) == folders.end()) folders.push_back(name);
-                    } catch (const std::exception&) {  // a name the system's code page cannot spell
-                    }
-                }
-            }
-            std::sort(folders.begin(), folders.end());
+            folders = hero_skins(hero_skin_places());
         }
         std::vector<const char*> skins = {"Spider-Man", "Peter Parker",
                                           in_language("Spider-Man (Unmasked)", "Spider-Man (senza maschera)",
                                                       "Spider-Man (sem m\xC3\xA1scara)", "Spider-Man (sin m\xC3\xA1scara)")};
         for (const std::string& folder : folders) skins.push_back(folder.c_str());
+        const int own_end = static_cast<int>(skins.size());
+        if (!in_game_) skins.push_back(in_language("Skins folder...", "Cartella delle skin...", "Pasta das skins...", "Carpeta de skins..."));
         int skin = std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
         const std::string chosen = setting_text("hero_skin_folder");
         for (size_t i = 0; i < folders.size(); ++i) {
             if (folders[i] == chosen) skin = static_cast<int>(3 + i);
         }
         if (combo("##hero_skin", skins.data(), static_cast<int>(skins.size()), &skin)) {
-            if (skin < 3) {
+            if (skin == own_end) {
+                open_skins_folder();
+            } else if (skin < 3) {
                 set_setting("hero_skin", static_cast<float>(skin));
                 setting_save_text("hero_skin_folder", "");
             } else {

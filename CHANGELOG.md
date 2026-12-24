@@ -22,14 +22,15 @@
   option for it, never set on a retail disc; sm2port takes the game's own way out of the effect while the setting is
   off, and changing it applies at once, in the in-game menu too. The option and the effect were found in WebBug2's
   notes.
-- **Hero costume** on the launcher's Game page and in the in-game menu: Spider-Man, Peter Parker or Spider-Man
-  unmasked, with the game's own costume change (the one its missions use). Only the look changes: swinging,
-  crawling and the rest stay. Missions that change the costume themselves still do. `hero_skin` in `sm2port.ini`.
-- **Custom skins**: every folder in `skins` beside `sm2.exe` (or in `Documents\sm2port\skins`) shows up under Hero, after the game's three costumes, and
-  swaps the hero's look at once. A skin is repainted textures (named as `SM2_DUMP_TEXTURE=all` names them) and a
-  `skin.ini` with `base = spiderman`, `peter_parker` or `spidey_unmasked`; `skins\README.txt` explains how to make one.
-  Textures only: the models stay the game's. A `skin_template` folder beside `sm2.exe` is the starting point: its
-  README lists every texture of the three costumes by name and size, and how to get the originals from one's disc.
+- **Hero costume** in Settings > Game and in the in-game menu (by Wastelander121, pull request 15): Spider-Man, Peter
+  Parker or Spider-Man unmasked, with the game's own costume change (the one its missions use). Only the look changes:
+  swinging, crawling and the rest stay. Missions that change the costume themselves still do. `hero_skin` in
+  `sm2port.ini`.
+- **Skins of your own** (by Wastelander121, pull request 15): every folder in `skins`, in the data folder or beside
+  `sm2.exe`, shows up under Hero after the game's three costumes, and swaps the hero's look at once. A skin is repainted
+  textures and a `skin.ini` that names the costume they paint; the models stay the game's. "Skins folder...", last under
+  Hero in the launcher, makes the folder and opens it, with a template to copy: its README lists every texture of the
+  three costumes by name and size, and how to get the originals from your disc.
 
 ### Changed
 
@@ -77,7 +78,7 @@
 - **The game's drawing commands are read in blocks also after it goes back to the start of its buffer** (found in
   mc3port, where it took about 10% off the time per draw of the thread that limits slower PCs; not measured in
   Spider-Man 2): until then that stretch was read one word at a time.
-- **True 16:9**: the game's widescreen mode kept the width of its 4:3 view and showed less above and below, which
+- **True 16:9** (by Wastelander121, pull request 15): the game's widescreen mode kept the width of its 4:3 view and showed less above and below, which
   looked like a 4:3 picture stretched. The view now keeps the height of 4:3 and widens to the sides (at 16:9, 106
   degrees across instead of 90), and the same at 21:9 and wider. `wide_view = 0` in `sm2port.ini` brings back the
   game's own way. On the World disc the game's widescreen mode was never on at all, only its 4:3 picture stretched
@@ -148,7 +149,7 @@
   the GPU was reading and the words around it. This is a safeguard, not a fix: the cause is not found yet. The same
   words are now written when the commands are read out of step in another way (a call inside a call, a command the GPU
   does not know, a jump outside the memory).
-- **Nothing disappears at the sides of the screen**: the game chooses what to draw for a 90-degree, 4:3 view, so with
+- **Nothing disappears at the sides of the screen** (by Wastelander121, pull request 15): the game chooses what to draw for a 90-degree, 4:3 view, so with
   a field of view above 100%, or the wider view, cars, people and props near the sides were left out. That choice
   now follows the picture's real angle and shape.
 - **The missions' markers stay on their place** with the wider view or a field of view other than 100%: the game

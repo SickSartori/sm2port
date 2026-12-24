@@ -2,8 +2,9 @@ sm2port skin template
 =====================
 
 A skin repaints the hero: pictures that sm2port draws instead of some of the game's textures. This folder is a
-starting point. Copy it into the skins folder beside sm2.exe, rename the copy (its name shows up under Hero), set
-the costume in skin.ini, and add your pictures.
+starting point. In the launcher, Settings > Game > Hero > "Skins folder..." opens the skins folder of the data folder
+(Documents\sm2port, or beside sm2.exe for a portable copy) with this template in it: copy it there, rename the copy
+(its name shows up under Hero), set the costume in skin.ini, and add your pictures.
 
 
 1. The pictures
@@ -41,7 +42,7 @@ them from yours, as pictures with the names above:
   1. Open a command prompt in the folder of sm2.exe and type
          set SM2_DUMP_TEXTURE=all
          sm2.exe
-  2. In the game, wear the costume you want to repaint (Hero on the launcher's Game page) and play for a moment.
+  2. In the game, wear the costume you want to repaint (Hero, in the launcher's Settings > Game) and play for a moment.
   3. Quit. Every texture the game drew is now in the textures_dump folder of the data folder (Documents\sm2port,
      or beside sm2.exe for a portable copy), each named as above. Copy the ones you need into your skin's folder.
 
