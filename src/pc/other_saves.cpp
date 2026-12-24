@@ -9,16 +9,19 @@ namespace {
 
 constexpr char kAnswerFile[] = "other_saves.txt";
 
+// The console's E: drive, below xbox_hdd (host_path_of in kernel_io.cpp).
+const std::filesystem::path kSaves = std::filesystem::path("Partition1") / "UDATA";
+
 // A title's saves are the folders of UDATA\<title id>; the files beside them are the title's name and picture.
 std::vector<std::filesystem::path> saves_of(const std::filesystem::path& data) {
     std::vector<std::filesystem::path> saves;
     std::error_code error;
-    const std::filesystem::path udata = data / "xbox_hdd" / "UDATA";
+    const std::filesystem::path udata = data / "xbox_hdd" / kSaves;
     for (const auto& title : std::filesystem::directory_iterator(udata, error)) {
         std::error_code ignored;
         if (!title.is_directory(ignored)) continue;
         for (const auto& save : std::filesystem::directory_iterator(title.path(), ignored)) {
-            if (save.is_directory(ignored)) saves.push_back(std::filesystem::path("UDATA") / title.path().filename() / save.path().filename());
+            if (save.is_directory(ignored)) saves.push_back(kSaves / title.path().filename() / save.path().filename());
         }
     }
     std::sort(saves.begin(), saves.end());

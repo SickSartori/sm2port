@@ -15,7 +15,7 @@ namespace xport::pc {
 
 struct OtherSaves {
     std::filesystem::path folder;              // the other data folder
-    std::vector<std::filesystem::path> saves;  // its saves, relative to xbox_hdd: UDATA/<title id>/<save>
+    std::vector<std::filesystem::path> saves;  // its saves, relative to xbox_hdd: Partition1/UDATA/<title id>/<save>
     int also_here = 0;                         // how many of them have a save of the same name here
     bool any_here = false;                     // this folder has saves of its own
     // The last written file of the saves there and here; file_time_type::min() without any.

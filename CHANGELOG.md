@@ -90,6 +90,9 @@
 
 ### Fixed
 
+- **Saves left in another folder are really found**: the question before the game starts, added in 0.1.5, never came up,
+  because the launcher looked for the saves one folder above the one the game writes them in. If you changed the way
+  you install or start sm2port, it now tells you where your earlier saves are and offers to copy them, once.
 - **Cars and the other sounds the game places in the city are heard from where they are**: each gets louder as it comes
   near and fades out at the distance the game gives it (30 metres for a car's engine), is heard on its side as you turn
   the camera, and changes pitch a little as it passes. Until now they all played in the middle and at full volume, near

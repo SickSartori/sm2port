@@ -10,7 +10,8 @@ using namespace xport::pc;
 
 namespace {
 
-const std::filesystem::path kTitle = std::filesystem::path("UDATA") / "4156002b";
+// Where the game keeps its saves (host_path_of in kernel_io.cpp).
+const std::filesystem::path kTitle = std::filesystem::path("Partition1") / "UDATA" / "4156002b";
 
 void make_save(const std::filesystem::path& data, const char* name, const std::string& content, int hours_ago) {
     const std::filesystem::path folder = data / "xbox_hdd" / kTitle / name;
