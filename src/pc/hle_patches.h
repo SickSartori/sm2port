@@ -25,4 +25,8 @@ void hle_mouse_holds_camera(bool holds);
 // Setting widescreen 2: whether the game's camera took the screen's shape. If not, 3D frames stay 16:9.
 bool hle_wide_shape();
 
+// A pack of AMALGA_XB.PAK is being read (kernel_io.cpp): SPIDERMAN, not asked for by the port, means the hero is in
+// the suit again (a level, a save or a mission loaded), so setting hero_skin gives the chosen costume once more.
+void hle_pack_loaded(const char* name);
+
 }  // namespace xport::pc

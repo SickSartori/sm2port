@@ -2044,6 +2044,16 @@ void Launcher::page_settings() {
             if (static_cast<int>(setting("game_language")) == kLanguages[i]) index = i;
         }
         if (combo("##language", names, 6, &index)) set_setting("game_language", static_cast<float>(kLanguages[index]));
+        row(in_language("Hero", "Eroe", "Her\xC3\xB3i", "H\xC3\xA9roe"),
+            in_language("The look only: all of Spider-Man's moves stay",
+                        "Solo l'aspetto: restano tutte le mosse",
+                        "S\xC3\xB3 a apar\xC3\xAAncia: ficam todos os movimentos",
+                        "Solo el aspecto: se mantienen todos los movimientos"));
+        const char* skins[] = {"Spider-Man", "Peter Parker",
+                                          in_language("Spider-Man (Unmasked)", "Spider-Man (senza maschera)",
+                                                      "Spider-Man (sem m\xC3\xA1scara)", "Spider-Man (sin m\xC3\xA1scara)")};
+        int skin = std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
+        if (combo("##hero_skin", skins, 3, &skin)) set_setting("hero_skin", static_cast<float>(skin));
         row(t.time_of_day, t.time_of_day_sub, false, 450);
         static const float kHours[] = {-1, 6.5f, 12, 18, 22.5f};
         const char* times[] = {t.time_game, t.dawn, t.day, t.sunset, t.night};
@@ -2232,7 +2242,7 @@ void Launcher::page_settings() {
     cursor_ += px(8);
     ImVec2 defaults_size;
     if (small_button(t.defaults, ImVec2(origin_.x, origin_.y + cursor_), "##defaults", &defaults_size)) {
-        for (const char* key : {"game_language", "frame_rate", "vsync", "time_of_day", "volume", "launcher_music", "pause_in_background",
+        for (const char* key : {"game_language", "hero_skin", "frame_rate", "vsync", "time_of_day", "volume", "launcher_music", "pause_in_background",
                                 "rumble", "gamma", "brightness", "mouse_look", "mouse_sensitivity", "mouse_invert",
                                 "widescreen", "fullscreen", "fps_counter", "render_scale", 
                                 "anisotropy", "gpu_vertices", "sharp_2d", "sharp_textures", "draw_distance", "hud_aspect", "field_of_view",

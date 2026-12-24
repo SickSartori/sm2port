@@ -654,6 +654,76 @@ void patch_view(const Xbe& xbe) {
     log_line("HLE: view culling follows the field of view and the picture's shape");
 }
 
+// Setting hero_skin: the hero's costume, by the game's own costume change, the one its missions use (World 0x2F4390:
+// the scripts' spidey_change_costume(str), which has the world (World 0x23FBE0) load the costume's pack, PETER_PARKER
+// or SPIDEY_UNMASKED in AMALGA_XB.PAK, and give its model to the hero; "spiderman" brings the suit back). Only the
+// model changes: the scripts' Peter scenes also take away swinging, crawling and the rest (PUNY_HUMAN and others),
+// which is not done here. Called as a script calls it, from hle_frame: a fake script context whose stack holds the
+// name. About two seconds after a new hero appears, or after the game reads the suit's pack again (a level, a save
+// or the end of a mission that changed the costume: the hero is in the suit again, maybe at the same address), and
+// at once when the setting changes. A mission that changes the costume itself keeps its own meanwhile.
+constexpr uint32_t kChangeCostume = 0x002F4090;  // World 0x2F4390
+constexpr uint32_t kHeroWorld = 0x004F6C08;      // World 0x4F6EA8: pointer; the hero at +0x1AC
+constexpr uint32_t kCostumeWorld = 0x00500BF0;   // World 0x500E90: pointer, what the costume change runs on
+constexpr int kCostumeSettleFrames = 120;
+const char* const kHeroSkins[] = {"spiderman", "peter_parker", "spidey_unmasked"};
+using ScriptCommand = uint8_t(__stdcall*)(void* context, uint32_t unused);
+ScriptCommand g_change_costume = nullptr;
+const volatile uint32_t* g_hero_world = nullptr;
+const volatile uint32_t* g_costume_world = nullptr;
+std::atomic<bool> g_changing_costume{false};  // the port's own change runs: its reads of SPIDERMAN are not the game's
+std::atomic<bool> g_suit_again{false};
+
+void patch_hero_skin(const Xbe& xbe) {
+    static const std::vector<uint8_t> kStart = {0x6A, 0xFF, 0x68};
+    // sub esp,0Ch; mov eax,[esp+1Ch]; mov ecx,[eax+104h]; add ecx,-4: the name taken from the script's stack
+    static const std::vector<uint8_t> kPop = {0x83, 0xEC, 0x0C, 0x8B, 0x44, 0x24, 0x1C, 0x8B, 0x88,
+                                              0x04, 0x01, 0x00, 0x00, 0x83, 0xC1, 0xFC};
+    const uint32_t address = find_address(xbe, kChangeCostume, kStart);
+    if (!address || !find_address(xbe, kChangeCostume + 0x15, kPop)) {
+        log_line("HLE: costume change at %08X does not match this XBE, setting hero_skin does nothing", kChangeCostume);
+        return;
+    }
+    g_change_costume = reinterpret_cast<ScriptCommand>(static_cast<uintptr_t>(address));
+    g_hero_world = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(build_address(xbe, kHeroWorld)));
+    g_costume_world = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(build_address(xbe, kCostumeWorld)));
+    log_line("HLE: costume change at %08X", address);
+}
+
+void apply_hero_skin() {
+    // The costume change runs the game's frames while its pack loads, and they come back here.
+    static bool changing = false;
+    if (!g_change_costume || changing) return;
+    static uint32_t hero_seen = 0;
+    static int frames = 0;
+    static int worn = 0;  // what the port last gave this hero; a new one starts in the suit
+    const uint32_t world = *g_hero_world;
+    const uint32_t hero = world ? *reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(world) + 0x1AC) : 0;
+    if (hero != hero_seen || g_suit_again.exchange(false)) hero_seen = hero, frames = 0, worn = 0;
+    if (!hero || !*g_costume_world || game_paused()) return;
+    if (frames < kCostumeSettleFrames) {
+        ++frames;
+        return;
+    }
+    const int skin = std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
+    if (skin == worn) return;
+    worn = skin;
+    // The script context's stack pointer (+0x104) is just past the name, as the script interpreter leaves it.
+    alignas(16) static uint8_t context[0x200];
+    static uint32_t stack[2];
+    stack[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kHeroSkins[skin]));
+    const auto top = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&stack[1]));
+    std::memcpy(context + 0x104, &top, sizeof(top));
+    log_line("HLE: hero costume %s", kHeroSkins[skin]);
+    changing = true;
+    g_changing_costume = true;
+    g_change_costume(context, 0);
+    g_changing_costume = false;
+    changing = false;
+    g_suit_again = false;  // the port's own reads of the suit's pack, if any
+    log_line("HLE: hero costume %s done", kHeroSkins[skin]);
+}
+
 // Setting draw_distance (percent; 100 = like the game), applied at start. Two read-only tables of the game, scaled:
 // - Objects (cars, pedestrians, props) fade out by a table of 21 entries {radius, start, end, start², end²,
 //   1 / (end² - start²)} (World 0x4BF308): five by the object's size (20 m for the smallest to 280 m), then one for
@@ -702,6 +772,10 @@ void patch_draw_distance(const Xbe& xbe) {
 
 bool hle_wide_shape() { return g_wide_shape; }
 
+void hle_pack_loaded(const char* name) {
+    if (!g_changing_costume && std::strcmp(name, "SPIDERMAN") == 0) g_suit_again = true;
+}
+
 void hle_frame() {
     const float hour = setting("time_of_day");
     if (hour != g_clock_setting) g_clock_setting = hour, g_clock_left_to_game = false;  // a new choice takes it again
@@ -714,6 +788,7 @@ void hle_frame() {
     }
     scale_field_of_view();
     apply_motion_blur();
+    apply_hero_skin();
 }
 
 uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
@@ -779,6 +854,7 @@ void apply_hle_patches(const Xbe& xbe) {
     patch_view(xbe);
     patch_field_of_view(xbe);
     patch_draw_distance(xbe);
+    patch_hero_skin(xbe);
     g_kick_off_return = build_address(xbe, 0x003C424B);
     g_read_get_return = build_address(xbe, 0x003C4099);
     g_near_fence_return = build_address(xbe, 0x003C4511);

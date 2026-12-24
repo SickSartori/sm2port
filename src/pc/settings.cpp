@@ -23,6 +23,7 @@ struct Setting {
 };
 
 const Setting kSettings[] = {
+    {"hero_skin", 0, "The hero's costume: 0 = Spider-Man, 1 = Peter Parker, 2 = Spider-Man unmasked. Only the look changes: all of Spider-Man's moves stay. Missions that change the costume themselves still do."},
     {"game_language", 0, "Game language: 0 = like Windows, 1 = English, 3 = German, 4 = French, 5 = Spanish, 6 = Italian."},
     {"camera_modern", 1, "Camera with the right stick and the mouse: 1 = like today's games (up looks up, right turns right; the game's Invert options give the old way), 0 = like the Xbox."},
     {"mouse_look", 1, "Mouse look: 1 = the mouse moves the camera (and the left and right buttons are X and the right trigger), 0 = off."},

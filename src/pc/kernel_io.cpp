@@ -34,6 +34,7 @@
 #include "pc/paths.h"
 #include "pc/physical_memory.h"
 #include "pc/settings.h"
+#include "pc/hle_patches.h"
 
 namespace xport::pc {
 
@@ -668,6 +669,60 @@ NTSTATUS __stdcall NtOpenFile(uint32_t* file_handle, uint32_t desired_access, co
                         open_options);
 }
 
+namespace {
+
+// The packs of AMALGA_XB.PAK the game reads, for setting hero_skin (hle_pack_loaded); with SM2_TRACE_PACKS=1 also in
+// the log. The archive starts with a table of its packs, from 0x30, 0x38 bytes each: {name[32], offset from 0x8800,
+// size, ...}; every pack starts with the archive's own header. A read that takes a pack's first bytes reads that pack.
+struct PackEntry {
+    std::string name;
+    uint64_t begin = 0;
+    uint64_t size = 0;
+};
+
+void note_pack_reads(const XdvdfsImage::Entry& entry, const std::string& path, uint64_t offset, uint32_t length) {
+    static const bool trace = [] {
+        wchar_t value[4] = {};
+        return GetEnvironmentVariableW(L"SM2_TRACE_PACKS", value, 4) && value[0] == L'1';
+    }();
+    constexpr char kArchive[] = "amalga_xb.pak";
+    constexpr size_t kArchiveLength = sizeof(kArchive) - 1;
+    if (!length || path.size() < kArchiveLength ||
+        _stricmp(path.c_str() + path.size() - kArchiveLength, kArchive) != 0) {
+        return;
+    }
+    static std::vector<PackEntry> packs;
+    static std::once_flag once;
+    std::call_once(once, [&] {
+        constexpr size_t kBase = 0x8800;
+        std::vector<uint8_t> head(kBase);
+        if (g_disc->read(entry, 0, head.data(), head.size()) != head.size()) {
+            log_line("pak: the table of %s could not be read", path.c_str());
+            return;
+        }
+        for (size_t at = 0x30; at + 0x38 <= head.size(); at += 0x38) {
+            const char* name = reinterpret_cast<const char*>(&head[at]);
+            const size_t n = strnlen(name, 32);
+            if (n == 0 || n == 32) break;
+            bool valid = true;
+            for (size_t i = 0; i < n; ++i) valid = valid && (std::isalnum(static_cast<unsigned char>(name[i])) || name[i] == '_');
+            if (!valid) break;
+            uint32_t fields[2];
+            std::memcpy(fields, &head[at + 32], sizeof(fields));
+            if (fields[1] < 0x800) continue;  // the table's last entries are not packs
+            packs.push_back({std::string(name, n), kBase + fields[0], fields[1]});
+        }
+        if (trace) log_line("pak: %u packs in %s", static_cast<unsigned>(packs.size()), path.c_str());
+    });
+    for (const PackEntry& pack : packs) {
+        if (pack.begin < offset || pack.begin >= offset + length) continue;
+        if (trace) log_line("pak: %s (%u KB)", pack.name.c_str(), static_cast<unsigned>(pack.size / 1024));
+        hle_pack_loaded(pack.name.c_str());
+    }
+}
+
+}  // namespace
+
 NTSTATUS __stdcall NtReadFile(uint32_t handle, uint32_t event, uint32_t apc_routine, uint32_t apc_context,
                               XIoStatusBlock* io_status, void* buffer, uint32_t length, const int64_t* byte_offset) {
     ProfileScope scope(ProfileTime::file_reads);
@@ -684,6 +739,7 @@ NTSTATUS __stdcall NtReadFile(uint32_t handle, uint32_t event, uint32_t apc_rout
             status = kStatusEndOfFile;
         } else {
             read = static_cast<uint32_t>(g_disc->read(file->disc_entry, offset, buffer, length));
+            note_pack_reads(file->disc_entry, file->location.xbox_path, offset, read);
             if (read == 0 && length) {
                 status = kStatusUnsuccessful;
                 // The game goes on with whatever the buffer held, so a damaged or incomplete image shows only as a

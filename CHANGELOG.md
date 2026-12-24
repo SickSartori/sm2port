@@ -22,6 +22,9 @@
   option for it, never set on a retail disc; sm2port takes the game's own way out of the effect while the setting is
   off, and changing it applies at once, in the in-game menu too. The option and the effect were found in WebBug2's
   notes.
+- **Hero costume** on the launcher's Game page and in the in-game menu: Spider-Man, Peter Parker or Spider-Man
+  unmasked, with the game's own costume change (the one its missions use). Only the look changes: swinging,
+  crawling and the rest stay. Missions that change the costume themselves still do. `hero_skin` in `sm2port.ini`.
 
 ### Changed
 
