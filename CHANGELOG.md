@@ -151,6 +151,9 @@
 - **Nothing disappears at the sides of the screen**: the game chooses what to draw for a 90-degree, 4:3 view, so with
   a field of view above 100%, or the wider view, cars, people and props near the sides were left out. That choice
   now follows the picture's real angle and shape.
+- **The missions' markers stay on their place** with the wider view or a field of view other than 100%: the game
+  places them for a 90-degree, 4:3 view, so they were drawn away from it (at 150%, in the sky). The arrow of one out
+  of the picture is near the picture's edge at any shape, and the minimap is no longer too narrow at 21:9.
 
 ## 0.2.3 (2026-12-02)
 

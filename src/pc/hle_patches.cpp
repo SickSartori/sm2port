@@ -591,6 +591,22 @@ volatile float g_cull_corner_down = -0.75f;
 const volatile float* g_game_fov = nullptr;
 const uint8_t* const volatile* g_video_mode = nullptr;
 
+// The missions' markers and the other pieces placed over the world are projected apart, by a lens the game makes for
+// 90 degrees and 4:3 whatever the picture is (World 0x26BFE0: angle = fov times pi/2, then 0.75 pushed as height over
+// width, for World 0x2861E0): with a wider view, or field_of_view above 100, they were drawn away from their place.
+// One out of the picture stays, with an arrow, at 37.8 degrees from the middle, 0.776 of the way to the side of a 4:3
+// picture: the same share of the real one. While the scene is drawn the angle is half the perspective's degrees times
+// 0.84 in radians (World 0x1FE228), otherwise a constant (World 0x1FE232).
+constexpr uint32_t kMarkerLens = 0x0026BCE0;  // World 0x26BFE0: mulss xmm0,[pi/2]; push edx; push eax; push 0.75
+constexpr uint32_t kMarkerEdge = 0x001FDF32;  // World 0x1FE232: movss xmm0,[0.65973 radians]
+constexpr uint32_t kMarkerEdgePerDegree = 0x001FDF28;  // World 0x1FE228: mulss xmm0,[0.0146608]
+constexpr float kMarkerEdgeValue = 0.65973389f;
+constexpr float kMarkerEdgePerDegreeValue = 0.014660765f;
+volatile float g_marker_angle = 2 * kQuarterPiValue;
+volatile float g_marker_edge = kMarkerEdgeValue;
+volatile float g_marker_edge_per_degree = kMarkerEdgePerDegreeValue;
+float* g_marker_shape = nullptr;  // the 0.75 in the game's code
+
 void update_view_culling() {
     if (!g_culling_patched) return;
     const float scale = std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
@@ -611,6 +627,39 @@ void update_view_culling() {
     g_cull_top_bottom = std::min(std::atan(up / 0.75f) * kCullMargin, 1.55f) / fov;
     g_cull_corner_up = up / across;
     g_cull_corner_down = -up / across;
+    if (g_marker_shape) {
+        g_marker_angle = 2 * std::atan(across) / fov;
+        const float edge = std::atan(std::tan(kMarkerEdgeValue) * across);
+        g_marker_edge = edge;
+        g_marker_edge_per_degree = edge / (45 * fov * scale);
+        const float height = up / across;
+        if (*g_marker_shape != height) *g_marker_shape = height;
+    }
+}
+
+void patch_marker_lens(const Xbe& xbe) {
+    // An instruction on xmm0 that reads the game's constant, whose value is checked: reads the port's copy instead.
+    const auto redirect = [&](uint32_t site, uint8_t operation, float value, const volatile float* ours) {
+        const uint32_t address = build_address(xbe, site);
+        auto* code = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address));
+        const uint8_t start[] = {0xF3, 0x0F, operation, 0x05};
+        uint32_t constant = 0;
+        if (address && std::memcmp(code, start, sizeof(start)) == 0) std::memcpy(&constant, code + 4, 4);
+        if (!constant || std::abs(*reinterpret_cast<const float*>(static_cast<uintptr_t>(constant)) - value) > 0.001f) {
+            log_line("HLE: markers at %08X do not match this XBE, not changed", site);
+            return static_cast<uint8_t*>(nullptr);
+        }
+        const uint32_t copy = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ours));
+        std::memcpy(code + 4, &copy, 4);
+        return code;
+    };
+    static const uint8_t kPush[] = {0x52, 0x50, 0x68, 0x00, 0x00, 0x40, 0x3F};
+    const uint32_t shape = find_address(xbe, kMarkerLens + 8, std::vector<uint8_t>(std::begin(kPush), std::end(kPush)));
+    if (!shape || !redirect(kMarkerLens, 0x59, 2 * kQuarterPiValue, &g_marker_angle)) return;
+    g_marker_shape = reinterpret_cast<float*>(static_cast<uintptr_t>(shape) + 3);
+    redirect(kMarkerEdge, 0x10, kMarkerEdgeValue, &g_marker_edge);
+    redirect(kMarkerEdgePerDegree, 0x59, kMarkerEdgePerDegreeValue, &g_marker_edge_per_degree);
+    log_line("HLE: the markers over the world follow the view");
 }
 
 void patch_view(const Xbe& xbe) {
@@ -683,6 +732,7 @@ void patch_view(const Xbe& xbe) {
         }
     }
     g_culling_patched = true;
+    patch_marker_lens(xbe);
     update_view_culling();
     log_line("HLE: view culling follows the field of view and the picture's shape");
 }

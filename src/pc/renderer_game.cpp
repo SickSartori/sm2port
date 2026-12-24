@@ -97,9 +97,9 @@ void minimap(RendererNarrowing& n, const SurfaceState& surface, Box b, uint32_t 
     // shortcut: a flat piece ending left of the map is taken for the tutorials' box (which ends there) and left as drawn,
     // also an objective's marker on the map's west edge; tell them apart if the box ever turns out to reach further.
     if (texture != g_minimap_target && b.right <= g_map.left && !tilted) return;
-    // Not narrowed in 16:9 too: the tilted disc is 3D, drawn with the wide projection. Wider than 16:9 the game still
-    // lays the minimap out for 16:9, so it is narrowed by what the screen adds.
-    n.factor = kMinimapScale * (hle_wide_shape() ? (16.0f / 9.0f) / renderer_aspect() : 1.0f);
+    // Not narrowed in 16:9 or wider too: the tilted disc is 3D, drawn with the wide projection, which already has the
+    // screen's shape.
+    n.factor = kMinimapScale;
     n.anchor = cx;
     n.factor_y = kMinimapScale;
     n.anchor_y = cy;
