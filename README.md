@@ -197,8 +197,8 @@ there). Language, frame rate, VSync, aspect ratio and resolution apply the next 
 ## Known issues
 
 - **Textures**: some textures look wrong in places (blurred or stretched surfaces, odd stripes on some buildings).
-- **Sound**: the game's sounds, music and films play, but some DirectSound calls (3D positioning among them) are not
-  emulated yet and the Xbox sound chip's own effects are left out. The sound may differ from the console.
+- **Sound**: the game's sounds, music and films play, but the Xbox sound chip's own effects are left out and a sound's
+  place in the street becomes a level in each ear, not the console's filters. The sound may differ from the console.
 - Online play (Xbox Live) is not available. Only the Italian, the European (French, German, Spanish) and the World releases are supported.
 - On screens wider than 16:9, choose 21:9 in the settings: the game's menus and texts, and the web counter at the bottom left, are then wider than they should be, and films and loading screens keep bars at the sides.
 - Linux (Wine, Proton) has not been tried with this game: see [Linux](#linux-experimental-not-tried-yet).

@@ -2,8 +2,7 @@
 //
 // Every DirectSound function the game and its libraries call from outside the library (found by
 // scanning the XBE, from the XBE) is redirected here with the same stdcall prototype. Buffers and streams
-// become voices of the software mixer (audio_mixer.cpp), which plays through XAudio2. Functions whose exact role is not yet confirmed accept their arguments and succeed; they are
-// marked "unidentified" and log their first calls.
+// become voices of the software mixer (audio_mixer.cpp), which plays through XAudio2.
 
 #include "pc/dsound_hle.h"
 
@@ -17,6 +16,7 @@
 #include <string>
 #include <mutex>
 
+#include "pc/audio_3d.h"
 #include "pc/audio_mixer.h"
 #include "pc/exec_memory.h"
 #include "pc/hle_patches.h"
@@ -73,6 +73,17 @@ struct XDsMixBins {
     uint32_t count;
     uint32_t pairs;  // {DWORD bin; LONG volume}[count]
 };
+struct XDs3dBuffer {  // DS3DBUFFER
+    uint32_t size;
+    float position[3];
+    float velocity[3];
+    uint32_t inside_cone_angle, outside_cone_angle;  // the game leaves the cone empty: not emulated
+    float cone_orientation[3];
+    int32_t cone_outside_volume;
+    float min_distance, max_distance;
+    uint32_t mode;
+    float distance_factor, rolloff_factor, doppler_factor;
+};
 #pragma pack(pop)
 
 // Objects handed to the game. The vtable comes first: IUnknown for DirectSound and buffers, XMediaObject for
@@ -85,12 +96,6 @@ struct DsObject {
 
 DsObject g_direct_sound{};
 const XWaveFormat kDefaultFormat{1, 2, 48000, 192000, 4, 16, 0};
-
-uint32_t unidentified_calls = 0;
-
-void log_unidentified(const char* name, uint32_t a = 0, uint32_t b = 0) {
-    if (unidentified_calls++ < 40) log_line("dsound: unidentified %s(%08X, %08X) accepted", name, a, b);
-}
 
 Voice* voice_of(uint32_t object) {
     if (const uint32_t owner = another_thread_at_dispatch()) {
@@ -606,17 +611,69 @@ HRESULT32 __stdcall VoiceSetHeadroom(uint32_t self, uint32_t headroom) {
 }
 HRESULT32 __stdcall VoiceSetOutputBuffer(uint32_t, uint32_t) { return kOk; }
 
-// DirectSound 3D is not emulated yet: these accept their arguments and log them.
-HRESULT32 __stdcall VoiceUnidentified2a(uint32_t self, uint32_t a) { log_unidentified("voice 0x0C94", self, a); return kOk; }
-HRESULT32 __stdcall VoiceUnidentified2b(uint32_t self, uint32_t a) {
-    if (a) log_unidentified("voice 0x0DC5 (3D on)", self, a);
+// --- DirectSound 3D: where a sound is and where it is heard from (the mixer's audio_3d.h) ---
+//
+// The game changes everything DS3D_DEFERRED and commits it at the end of the same pass over its channels: the changes
+// are taken at once, a moment early.
+
+constexpr uint32_t kMode3dHeadRelative = 1;
+constexpr uint32_t kMode3dDisable = 2;
+
+void set_mode_3d(Voice& voice, uint32_t mode) {
+    source_of(voice).head_relative = mode == kMode3dHeadRelative;
+    source_of(voice).disabled = mode == kMode3dDisable;
+}
+
+HRESULT32 __stdcall VoiceSetAllParameters(uint32_t self, const XDs3dBuffer* parameters, uint32_t /*apply*/) {
+    if (!parameters) return kInvalidCall;
+    GameLock lock(audio_lock());
+    Voice& voice = *voice_of(self);
+    Source3d& source = source_of(voice);
+    source.position = {parameters->position[0], parameters->position[1], parameters->position[2]};
+    source.velocity = {parameters->velocity[0], parameters->velocity[1], parameters->velocity[2]};
+    source.min_distance = parameters->min_distance;
+    source.max_distance = parameters->max_distance;
+    source.rolloff = parameters->rolloff_factor;
+    source.doppler = parameters->doppler_factor;
+    set_mode_3d(voice, parameters->mode);
     return kOk;
 }
-HRESULT32 __stdcall Voice3dParameters5(uint32_t self, uint32_t a, uint32_t, uint32_t, uint32_t) {
-    log_unidentified("stream 3D 0x1627", self, a);
+
+HRESULT32 __stdcall VoiceSetMode(uint32_t self, uint32_t mode, uint32_t /*apply*/) {
+    GameLock lock(audio_lock());
+    set_mode_3d(*voice_of(self), mode);
     return kOk;
 }
-HRESULT32 __stdcall Voice3dParameters2(uint32_t self, uint32_t a) { log_unidentified("stream 3D 0x2C7C", self, a); return kOk; }
+
+HRESULT32 __stdcall VoiceSetRolloffCurve(uint32_t self, const float* points, uint32_t count, uint32_t /*apply*/) {
+    GameLock lock(audio_lock());
+    Source3d& source = source_of(*voice_of(self));
+    source.curve_points = points ? std::min(count, Source3d::kMaxCurve) : 0;
+    std::copy_n(points, source.curve_points, source.curve.begin());
+    return kOk;
+}
+
+HRESULT32 __stdcall DsSetDistanceFactor(uint32_t, float, uint32_t) { return kOk; }  // the game's is 1
+
+HRESULT32 __stdcall DsSetOrientation(uint32_t, float front_x, float front_y, float front_z, float top_x, float top_y,
+                                     float top_z, uint32_t /*apply*/) {
+    GameLock lock(audio_lock());
+    audio_listener().front = {front_x, front_y, front_z};
+    audio_listener().top = {top_x, top_y, top_z};
+    return kOk;
+}
+
+HRESULT32 __stdcall DsSetPosition(uint32_t, float x, float y, float z, uint32_t /*apply*/) {
+    GameLock lock(audio_lock());
+    audio_listener().position = {x, y, z};
+    return kOk;
+}
+
+HRESULT32 __stdcall DsSetVelocity(uint32_t, float x, float y, float z, uint32_t /*apply*/) {
+    GameLock lock(audio_lock());
+    audio_listener().velocity = {x, y, z};
+    return kOk;
+}
 
 // --- buffers ---
 
@@ -789,9 +846,9 @@ HRESULT32 __stdcall BufferSetBufferData(uint32_t self, uint32_t data, uint32_t b
 // --- streams: exported functions ---
 
 // 0 RESUME, 1 PAUSE, 2 SYNCHPLAYBACK, 3 PAUSENOACTIVATE (a pause; Midnight Club 3 uses it, Spider-Man 2 does not).
-// The game resumes with 2, never followed by a SynchPlayback: its sound channels go from paused (state 5) to playing
-// (state 4) right after that call (0x38C705 in the World build). Taken as a pause, a stream paused once (the music
-// under the opening film) stayed silent for good.
+// The game resumes with 2, held only until the SynchPlayback at the end of the same pass over its channels (0x38CAF2 in
+// the World build): taken as a resume at once. Taken as a pause, a stream paused once (the music under the opening
+// film) stayed silent for good.
 HRESULT32 __stdcall StreamPause(uint32_t self, uint32_t pause) {
     GameLock lock(audio_lock());
     voice_of(self)->paused = pause == 1 || pause == 3;
@@ -808,46 +865,12 @@ HRESULT32 __stdcall StreamFlushEx(uint32_t self, uint32_t, uint32_t, uint32_t fl
     return kOk;
 }
 
-// Entry points of the DirectSound library that Spider-Man 2 calls and that are not identified yet: each logs its first
-// calls (arguments and caller) and returns 0, popping the bytes the original pops.
-void __cdecl unidentified_call(uint32_t id, const uint32_t* args) {
-    static uint32_t calls[16] = {};
-    if (calls[id]++ >= 20) return;
-    log_line("dsound: unidentified #%u called from %08X: %08X %08X %08X %08X", id, args[-1], args[0], args[1], args[2],
-             args[3]);
-    MEMORY_BASIC_INFORMATION info{};  // what the second argument points at, if it is memory: a struct to recognise
-    if (args[1] >= 0x10000 && VirtualQuery(reinterpret_cast<void*>(static_cast<uintptr_t>(args[1])), &info, sizeof(info)) &&
-        info.State == MEM_COMMIT) {
-        const auto* p = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(args[1]));
-        log_line("dsound:   [arg1] %08X %08X %08X %08X", p[0], p[1], p[2], p[3]);
-    }
-}
+// DirectSoundUseLightHRTF: the 3D calculation the game chooses, the one audio_3d.h follows.
+void __stdcall DirectSoundUseLightHRTF() {}
 
-#define UNIDENTIFIED(function, id, bytes) \
-    __declspec(naked) void function() {   \
-        __asm lea eax, [esp + 4]          \
-        __asm push eax                    \
-        __asm push id                     \
-        __asm call unidentified_call      \
-        __asm add esp, 8                  \
-        __asm xor eax, eax                \
-        __asm ret bytes                   \
-    }
-
-UNIDENTIFIED(Unidentified0, 0, 0)       // 4373F6: like DoWork, without the global
-UNIDENTIFIED(Unidentified3, 3, 0x0C)    // 438F4E: buffer method, 2 arguments
-UNIDENTIFIED(Unidentified4, 4, 0x0C)    // 438F6E: buffer method, 2 arguments
-UNIDENTIFIED(Unidentified5, 5, 0x10)    // 438F8E: buffer method, 3 arguments
-UNIDENTIFIED(Unidentified6, 6, 0x0C)    // 438FDC: stream stub
-UNIDENTIFIED(Unidentified7, 7, 0x0C)    // 438FE1: stream stub
-UNIDENTIFIED(Unidentified8, 8, 0x10)    // 438FE6: stream stub
-UNIDENTIFIED(Unidentified9, 9, 0x0C)    // 439E54: x87 arguments (3D?)
-UNIDENTIFIED(Unidentified10, 10, 0x20)  // 439E78: x87 arguments (3D?)
-UNIDENTIFIED(Unidentified11, 11, 0x14)  // 439EC2: x87 arguments (3D?)
-UNIDENTIFIED(Unidentified12, 12, 0x14)  // 439EF7: x87 arguments (3D?)
-
-// IDirectSound::DoWork(pds): the game calls it every 16th pass of its stream loop.
-void __stdcall DsDoWork(uint32_t) { DirectSoundDoWork(); }
+// IDirectSound::SynchPlayback(pds): starts what was held for it (StreamPause and BufferPause hold nothing). The game
+// calls it at every pass over its channels.
+void __stdcall DsSynchPlayback(uint32_t) { DirectSoundDoWork(); }
 
 // DirectSoundCreateBuffer(desc, buffer): the global way to make a buffer.
 HRESULT32 __stdcall DirectSoundCreateBuffer(const XDsBufferDesc* desc, uint32_t* buffer) {
@@ -897,19 +920,19 @@ const Redirect kRedirects[] = {
     R(0x438FD2, VoiceSetFrequency),
     R(0x438FD7, VoiceSetMixBins),
     R(0x439646, VoiceSetFormat),
-    // Not identified yet.
-    R(0x4373F6, Unidentified0),
-    R(0x438F4E, Unidentified3),
-    R(0x438F6E, Unidentified4),
-    R(0x438F8E, Unidentified5),
-    R(0x438FDC, Unidentified6),
-    R(0x438FE1, Unidentified7),
-    R(0x438FE6, Unidentified8),
-    R(0x439E54, Unidentified9),
-    R(0x439E78, Unidentified10),
-    R(0x439EC2, Unidentified11),
-    R(0x439EF7, Unidentified12),
-    R(0x438487, DsDoWork),
+    // DirectSound 3D.
+    R(0x4373F6, DirectSoundUseLightHRTF),
+    R(0x438F4E, VoiceSetAllParameters),
+    R(0x438F6E, VoiceSetMode),
+    R(0x438F8E, VoiceSetRolloffCurve),
+    R(0x438FDC, VoiceSetAllParameters),
+    R(0x438FE1, VoiceSetMode),
+    R(0x438FE6, VoiceSetRolloffCurve),
+    R(0x439E54, DsSetDistanceFactor),
+    R(0x439E78, DsSetOrientation),
+    R(0x439EC2, DsSetPosition),
+    R(0x439EF7, DsSetVelocity),
+    R(0x438487, DsSynchPlayback),
 };
 
 #undef R

@@ -72,6 +72,10 @@
 
 ### Fixed
 
+- **Cars and the other sounds the game places in the city are heard from where they are**: each gets louder as it comes
+  near and fades out at the distance the game gives it (30 metres for a car's engine), is heard on its side as you turn
+  the camera, and changes pitch a little as it passes. Until now they all played in the middle and at full volume, near
+  or far. The distance is worked out as on the Xbox; the side is a level in each ear, not the console's filters.
 - **Sound effects stop under the game's pause menu** and go on from there when you leave it: the call with which the
   game pauses a sound effect did nothing, so a sound playing in a loop could be heard for as long as the menu was
   open. Music and voices already stopped.

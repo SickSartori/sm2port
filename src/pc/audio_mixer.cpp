@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "pc/audio_3d.h"
 #include "pc/audio_limiter.h"
 #include "pc/game_pause.h"
 #include "pc/handles.h"
@@ -41,6 +42,18 @@ constexpr uint32_t kPacketFlushed = 0x80004004;
 std::mutex g_mutex;
 std::vector<Voice*> g_voices;
 std::vector<CompletedPacket> g_completed;
+Listener3d g_listener;
+
+// Every voice of this mixer (create_voice): xport's, and where its sound is.
+struct PlacedVoice : Voice {
+    Source3d source;
+};
+
+// Sent to the bins of DirectSound's 3D voices (6 to 9, from which the game's lists start): the game does it with the
+// sounds it places, the cars above all, and sends the others to the plain left and right.
+bool is_positioned(const Voice& voice) { return voice.mix_bin_count > 0 && voice.mix_bins[0] == 6; }
+
+Heard3d hear(const Voice& voice) { return hear(static_cast<const PlacedVoice&>(voice).source, g_listener); }
 
 // Activity since the last report, to confirm in the log that sound actually reaches the device.
 struct MixStatistics {
@@ -144,6 +157,20 @@ float decibels_to_gain(int32_t hundredths) {
 void channel_gains(const Voice& voice, float gains[2][2]) {
     std::memset(gains, 0, sizeof(float) * 4);
     const uint32_t channels = std::clamp<uint32_t>(voice.format.channels, 1, 2);
+    if (is_positioned(voice)) {
+        // The library sets the bins' volumes itself from the sound's place, and the game leaves the distance to it: the
+        // volume it sets is the same from 30 metres to 9. Twice a flat sound's level: DirectSound takes 6 dB off the
+        // flat ones by default (their headroom, left out here for all) and nothing off the 3D ones (0x439A9F in the
+        // World build).
+        constexpr float kNoHeadroom = 2;
+        const Heard3d heard = hear(voice);
+        const float gain = kNoHeadroom * decibels_to_gain(voice.volume) / static_cast<float>(channels);
+        for (uint32_t channel = 0; channel < channels; ++channel) {
+            gains[channel][0] = gain * heard.left;
+            gains[channel][1] = gain * heard.right;
+        }
+        return;
+    }
     if (voice.mix_bin_count == 0) {
         const float gain = decibels_to_gain(voice.volume);
         if (channels == 1) {
@@ -168,7 +195,10 @@ void channel_gains(const Voice& voice, float gains[2][2]) {
     }
 }
 
-double step_for(const Voice& voice) { return std::pow(2.0, voice.pitch / 4096.0); }
+double step_for(const Voice& voice) {
+    const int32_t shift = is_positioned(voice) ? hear(voice).pitch : 0;
+    return std::pow(2.0, (voice.pitch + shift) / 4096.0);
+}
 
 // One output frame of the voice's DLS2 low-pass (Chamberlin state-variable filter) on one source channel.
 float filtered(Voice& voice, uint32_t channel, float sample) {
@@ -601,6 +631,7 @@ void output_thread(HANDLE ready, bool* ok) {
 }  // namespace
 
 std::mutex& audio_lock() { return g_mutex; }
+Listener3d& audio_listener() { return g_listener; }
 
 void trace_voice(const Voice& voice, const char* what, uint32_t flags) {
     static const bool enabled = GetEnvironmentVariableA("SM2_AUDIO_TRACE", nullptr, 0) != 0;
@@ -641,8 +672,10 @@ bool start_audio_output() {
     return ok;
 }
 
+Source3d& source_of(Voice& voice) { return static_cast<PlacedVoice&>(voice).source; }
+
 Voice* create_voice(bool is_stream) {
-    auto* voice = new Voice();
+    auto* voice = new PlacedVoice();
     voice->is_stream = is_stream;
     g_voices.push_back(voice);
     return voice;
@@ -650,7 +683,7 @@ Voice* create_voice(bool is_stream) {
 
 void destroy_voice(Voice* voice) {
     g_voices.erase(std::remove(g_voices.begin(), g_voices.end(), voice), g_voices.end());
-    delete voice;
+    delete static_cast<PlacedVoice*>(voice);
 }
 
 void start_envelope(Voice& voice) {
