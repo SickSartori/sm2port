@@ -744,7 +744,29 @@ struct SystemInfo {
     std::string gpu;
     uint64_t video_memory = 0;  // the card's own memory; an integrated chip has little or none
     bool dedicated = false;
+    uint64_t video_gigabytes() const { return (video_memory + (1ull << 29)) >> 30; }  // rounded: a 4 GB card has a little less
 };
+
+// The memory of a card of its own. DXGI's number is a SIZE_T: this 32-bit program reads 3 GB for every larger card. The
+// driver's own 64-bit number is in the registry; asking Direct3D for it would wake a sleeping laptop card (runtime.cpp).
+uint64_t card_memory(const DXGI_ADAPTER_DESC1& card) {
+    for (int i = 0; i < 64; ++i) {  // the display class's keys: 0000, 0001, ..., with gaps
+        wchar_t key[112], name[128] = {};
+        swprintf_s(key, L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\%04d", i);
+        DWORD size = sizeof(name);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"DriverDesc", RRF_RT_REG_SZ, nullptr, name, &size) != ERROR_SUCCESS ||
+            std::wcscmp(name, card.Description) != 0) {
+            continue;
+        }
+        uint64_t bytes = 0;
+        size = sizeof(bytes);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"HardwareInformation.qwMemorySize", RRF_RT_REG_QWORD | RRF_RT_REG_BINARY,
+                         nullptr, &bytes, &size) == ERROR_SUCCESS && bytes > card.DedicatedVideoMemory) {
+            return bytes;
+        }
+    }
+    return card.DedicatedVideoMemory;
+}
 
 SystemInfo detect_system(HWND window) {
     SystemInfo pc;
@@ -768,8 +790,8 @@ SystemInfo detect_system(HWND window) {
         char name[128] = {};
         WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
         pc.gpu = name;
-        pc.video_memory = desc.DedicatedVideoMemory;
         pc.dedicated = desc.DedicatedVideoMemory >= (1ull << 30);
+        pc.video_memory = pc.dedicated ? card_memory(desc) : desc.DedicatedVideoMemory;
     }
     log_line("launcher: %s, %llu MB of its own; screen %dx%d at %d Hz", pc.gpu.c_str(),
              static_cast<unsigned long long>(pc.video_memory >> 20), pc.width, pc.height, pc.hz);
@@ -2005,7 +2027,7 @@ std::string Launcher::apply_auto() {
     if (pc.height <= 0) return {};
     const bool wide = wider_than_16_9(pc), integrated = !pc.dedicated && pc.height > 720;
     const int rate = pc.dedicated && pc.hz >= 119 ? 120 : 60;
-    const bool sharp = pc.video_memory >= (4ull << 30);
+    const bool sharp = pc.video_gigabytes() >= 4;
     set_setting("render_scale", integrated ? 1.5f : 0);
     set_setting("widescreen", wide ? 2.0f : 1.0f);
     set_setting("frame_rate", static_cast<float>(rate));
@@ -3927,7 +3949,7 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
     if (system_.height > 0) {
         char line[192];
         std::snprintf(line, sizeof(line), "%s \xC2\xB7 %llu GB \xC2\xB7 %dx%d \xC2\xB7 %d Hz", system_.gpu.c_str(),
-                      static_cast<unsigned long long>((system_.video_memory + (1ull << 29)) >> 30), system_.width,
+                      static_cast<unsigned long long>(system_.video_gigabytes()), system_.width,
                       system_.height, system_.hz);
         system_line_ = line;
     }
