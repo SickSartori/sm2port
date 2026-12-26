@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.4
+## 0.2.4 (2026-12-26)
 
 ### Added
 
@@ -177,6 +177,9 @@
 - **Nothing disappears at the sides of the screen** (by Wastelander121, pull request 15): the game chooses what to draw for a 90-degree, 4:3 view, so with
   a field of view above 100%, or the wider view, cars, people and props near the sides were left out. That choice
   now follows the picture's real angle and shape.
+- **No dark lines in the sky** (issue 16): the ambient occlusion, one of the modern effects, darkened the edges of the
+  dome the game's sky is painted on, more so with a wide field of view. In Spider-Man 2 it was applied before the city
+  was drawn, so the streets and buildings never had it: it is gone from the settings, and the city looks the same.
 - **The missions' markers stay on their place** with the wider view or a field of view other than 100%: the game
   places them for a 90-degree, 4:3 view, so they were drawn away from it (at 150%, in the sky). The arrow of one out
   of the picture is near the picture's edge at any shape, and the minimap is no longer too narrow at 21:9.

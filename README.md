@@ -66,7 +66,7 @@ Compared with the console:
   PAL game is shown (576 lines).
 - **30 fps like the Xbox, or 60 fps** (in the launcher's settings; 60 needs a PC that handles twice the work).
 - **Higher internal resolution** (up to 4K, or as many lines as your screen) with anisotropic filtering.
-- **Modern effects**, all optional: light glow, sharpening, colour, vignette and ambient occlusion (F10 switches them on
+- **Modern effects**, all optional: light glow, sharpening, colour and vignette (F10 switches them on
   and off to compare).
 - **The game's motion blur can be switched off**, if you prefer a still picture in fast moves and attacks.
 - **The hero's look**: Spider-Man, Peter Parker, Spider-Man unmasked, or skins of your own.
@@ -197,7 +197,7 @@ there). Language, frame rate, VSync, aspect ratio and resolution apply the next 
 | Field of view | 75% to 130% of the game's own |
 | Quality | Original (like the Xbox), Balanced or High: filtering and effects together |
 | Internal resolution | Auto (as many lines as your screen), or from SD 480p up to 4K |
-| Modern effects | glow, sharpening, colour, vignette, ambient occlusion |
+| Modern effects | glow, sharpening, colour, vignette |
 | Gamma and brightness | the 3D scene's, with the modern effects on or off (the HUD, menus and films stay as they are): gamma 0.8 to 1.4 (1, the default, is the game's), brightness 80 to 120% (more lifts the dark parts) |
 | Pause in the background | opens the in-game menu (and pauses) when you switch to another window |
 | Controller rumble | how strongly the controllers rumble, 0 to 100% of what the game asks (100%, the default); 0 turns it off |

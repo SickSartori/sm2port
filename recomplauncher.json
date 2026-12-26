@@ -306,7 +306,7 @@
     {
       "id": "modern_effects",
       "label": "Modern effects",
-      "help": "Glow, sharpening, colour, vignette and ambient occlusion; F10 switches them while playing.",
+      "help": "Glow, sharpening, colour and vignette; F10 switches them while playing.",
       "choices": [
         {
           "label": "On",

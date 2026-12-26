@@ -73,8 +73,9 @@ const Setting kSettings[] = {
     {"contrast", 1.06f, "Contrast: 1 = original."},
     {"vignette", 0.15f, "Slight darkening of the picture's edges: 0 = off."},
     {"effects_advanced", 0, "Effects style Custom, with every effect's value in the settings: 1 = yes, 0 = Original or Enhanced."},
-    {"ambient_occlusion", 0.6f, "Ambient occlusion (darker corners and contact areas): 0 = off, 1 = strong."},
-    {"ambient_occlusion_radius", 1, "Ambient occlusion size: 0.5 = tight, 2 = wide."},
+    // No ambient_occlusion: the renderer reads 0 and leaves its pass out. The pass runs at the first draw that neither
+    // compares nor writes depth, which here comes right after the sky: it darkened the edges of the sky's dome, not the
+    // city, drawn later (issue 16).
     {"system_link", 0, "System Link (the game's network menus), experimental: 1 = on, the game sends the Xbox network traffic of its System Link menus over your local network or a tunnel program; 0 = off, nothing is opened on the network. Not tried yet with this game. Windows may ask to allow the game on the private network."},
     {"system_link_transport", 0, "How System Link's traffic travels when it is on: 0 = on your local network (UDP broadcast on port 9376), 1 = to a tunnel program such as XLink Kai at system_link_remote (UDP Tunnel, as in xemu). On the local network the game takes frames only from private addresses, through a tunnel only from the tunnel program's address."},
 };

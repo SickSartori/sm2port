@@ -128,7 +128,7 @@ const Texts kEnglish = {
     "Quality", "Sets filtering and effects together", "Original", "Balanced", "High", "Custom",
     "Internal resolution", "Smoother edges, more graphics card work",
     "Anisotropic filtering", "Vertices on the graphics card", "Faster; off only for troubleshooting",
-    "Modern effects", "Bloom, sharpening, colour and shading (F10 while playing)", "On", "Off",
+    "Modern effects", "Bloom, sharpening and colour (F10 while playing)", "On", "Off",
     "Sharpening", "Light glow", "Glow threshold", "Saturation", "Contrast", "Vignette", "Ambient occlusion",
     "Occlusion size",
     "Restore defaults", "A controller is recommended. Choose the keyboard keys, or move the controller's buttons around.", "Key? Esc cancels",
@@ -157,7 +157,7 @@ const Texts kEnglish = {
     "Opens the menu when you switch windows", "Resume", "Tabs", "Play",
     "D-pad \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Controller: move, select, back, tabs, play", "Pages", "Move", "D-pad",
     "Move \xC2\xB7 right: into the page",
-    "Effects style", "Original: the picture as on the Xbox. Enhanced: glow, sharpening, colour and shading", "Enhanced", "Original",
+    "Effects style", "Original: the picture as on the Xbox. Enhanced: glow, sharpening and colour", "Enhanced", "Original",
     "Custom",
     "Restart needed", "For the changes that apply at start; unsaved progress is lost", "Restart now",
     "Sharp HUD pictures", "Icons and letters of the HUD enlarged with clean edges",
@@ -212,7 +212,7 @@ const Texts kItalian = {
     "Qualit\xC3\xA0", "Imposta insieme filtri ed effetti", "Originale", "Bilanciata", "Alta",
     "Personalizzata", "Risoluzione interna", "Bordi pi\xC3\xB9 lisci, pi\xC3\xB9 lavoro per la scheda video",
     "Filtro anisotropico", "Vertici sulla scheda video", "Pi\xC3\xB9 veloce; da spegnere solo in caso di problemi",
-    "Effetti moderni", "Bagliore, nitidezza, colori e ombreggiatura (F10 durante il gioco)", "S\xC3\xAC", "No",
+    "Effetti moderni", "Bagliore, nitidezza e colori (F10 durante il gioco)", "S\xC3\xAC", "No",
     "Nitidezza", "Bagliore delle luci", "Soglia del bagliore", "Saturazione", "Contrasto", "Vignettatura",
     "Ombreggiatura ambientale", "Ampiezza dell'ombreggiatura",
     "Valori predefiniti", "Consigliato: un controller. Qui scegli i tasti della tastiera o sposti i tasti del controller.",
@@ -245,7 +245,7 @@ const Texts kItalian = {
     "Apre il menu se cambi finestra", "Riprendi", "Schede", "Gioca",
     "Croce \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Controller: muoversi, scegliere, tornare, schede, gioca", "Pagine", "Muovi",
     "Croce", "Muovi \xC2\xB7 destra: nella pagina",
-    "Stile degli effetti", "Originale: l'immagine come sull'Xbox. Migliorato: bagliore, nitidezza, colore e ombreggiatura",
+    "Stile degli effetti", "Originale: l'immagine come sull'Xbox. Migliorato: bagliore, nitidezza e colore",
     "Migliorato", "Originale", "Personalizzato",
     "Riavvio necessario", "Per le modifiche che valgono all'avvio; i progressi non salvati si perdono", "Riavvia ora",
     "Immagini dell'HUD nitide", "Icone e lettere dell'HUD ingrandite con bordi puliti",
@@ -300,7 +300,7 @@ const Texts kPortuguese = {
     "Qualidade", "Define filtros e efeitos de uma vez", "Original", "Equilibrada", "Alta", "Personalizada",
     "Resolução interna", "Bordas mais suaves, mais trabalho para a placa de vídeo",
     "Filtro anisotrópico", "Vértices na placa de vídeo", "Mais rápido; desligue só para resolver problemas",
-    "Efeitos modernos", "Brilho, nitidez, cor e sombreamento (F10 durante o jogo)", "Sim", "Não",
+    "Efeitos modernos", "Brilho, nitidez e cor (F10 durante o jogo)", "Sim", "Não",
     "Nitidez", "Brilho das luzes", "Limite do brilho", "Saturação", "Contraste", "Vinheta", "Oclusão de ambiente",
     "Tamanho da oclusão",
     "Restaurar padrões", "Um controle é recomendado. Escolha as teclas do teclado ou troque os botões do controle de lugar.", "Tecla? Esc cancela",
@@ -329,7 +329,7 @@ const Texts kPortuguese = {
     "Abre o menu quando você troca de janela", "Continuar", "Abas", "Jogar",
     "Direcional \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Controle: mover, escolher, voltar, abas, jogar", "Páginas", "Mover", "Direcional",
     "Mover \xC2\xB7 direita: entrar na página",
-    "Estilo dos efeitos", "Original: a imagem como no Xbox. Melhorado: brilho, nitidez, cor e sombreamento", "Melhorado", "Original",
+    "Estilo dos efeitos", "Original: a imagem como no Xbox. Melhorado: brilho, nitidez e cor", "Melhorado", "Original",
     "Personalizado",
     "Reinício necessário", "Para as mudanças que valem no início; o progresso não salvo é perdido", "Reiniciar agora",
     "Imagens do HUD nítidas", "Ícones e letras do HUD ampliados com bordas limpas",
@@ -384,7 +384,7 @@ const Texts kSpanish = {
     "Calidad", "Ajusta filtros y efectos a la vez", "Original", "Equilibrada", "Alta", "Personalizada",
     "Resolución interna", "Bordes más suaves, más trabajo para la tarjeta gráfica",
     "Filtro anisotrópico", "Vértices en la tarjeta gráfica", "Más rápido; apágalo solo para resolver problemas",
-    "Efectos modernos", "Resplandor, nitidez, color y sombreado (F10 mientras juegas)", "Sí", "No",
+    "Efectos modernos", "Resplandor, nitidez y color (F10 mientras juegas)", "Sí", "No",
     "Nitidez", "Resplandor de las luces", "Umbral del resplandor", "Saturación", "Contraste", "Viñeta", "Oclusión ambiental",
     "Tamaño de la oclusión",
     "Restaurar valores", "Se recomienda un mando. Elige las teclas del teclado o cambia de sitio los botones del mando.", "¿Tecla? Esc cancela",
@@ -413,7 +413,7 @@ const Texts kSpanish = {
     "Abre el menú cuando cambias de ventana", "Continuar", "Pestañas", "Jugar",
     "Cruceta \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Mando: moverse, elegir, volver, pestañas, jugar", "Páginas", "Mover", "Cruceta",
     "Mover \xC2\xB7 derecha: entrar en la página",
-    "Estilo de los efectos", "Original: la imagen como en Xbox. Mejorado: resplandor, nitidez, color y sombreado", "Mejorado", "Original",
+    "Estilo de los efectos", "Original: la imagen como en Xbox. Mejorado: resplandor, nitidez y color", "Mejorado", "Original",
     "Personalizado",
     "Hace falta reiniciar", "Para los cambios que se aplican al empezar; se pierde el progreso no guardado", "Reiniciar ahora",
     "Imágenes del HUD nítidas", "Iconos y letras del HUD ampliados con bordes limpios",
@@ -1700,15 +1700,14 @@ int resolution_index(float scale) {
 
 // The quality presets leave the resolution alone (its own row): choosing one never undoes the other.
 struct Quality {
-    float anisotropy, effects, ambient_occlusion;
+    float anisotropy, effects;
 };
-constexpr Quality kQualities[3] = {{1, 0, 0}, {8, 1, 0}, {16, 1, 0.6f}};  // High: the defaults
+constexpr Quality kQualities[3] = {{1, 0}, {8, 1}, {16, 1}};  // High: the defaults
 
 int Launcher::quality_preset() const {
     for (int i = 0; i < 3; ++i) {
         const Quality& q = kQualities[i];
-        if (setting("anisotropy") == q.anisotropy && (setting("effects") != 0) == (q.effects != 0) &&
-            setting("ambient_occlusion") == q.ambient_occlusion) {
+        if (setting("anisotropy") == q.anisotropy && (setting("effects") != 0) == (q.effects != 0)) {
             return i;
         }
     }
@@ -1719,7 +1718,6 @@ void Launcher::apply_quality(int preset) {
     const Quality& q = kQualities[preset];
     set_setting("anisotropy", q.anisotropy);
     set_setting("effects", q.effects);
-    set_setting("ambient_occlusion", q.ambient_occlusion);
 }
 
 // The controller's own symbols in the launcher and the menu: PlayStation's for a DualSense, DualShock 4 or 3 (SDL's
@@ -2345,7 +2343,6 @@ void Launcher::page_settings() {
             {t.sharpen, "sharpen", 0, 1},           {t.bloom, "bloom", 0, 1},
             {t.bloom_threshold, "bloom_threshold", 0, 1}, {t.saturation, "saturation", 0.5f, 1.5f},
             {t.contrast, "contrast", 0.8f, 1.3f},   {t.vignette, "vignette", 0, 0.5f},
-            {t.occlusion, "ambient_occlusion", 0, 1}, {t.occlusion_radius, "ambient_occlusion_radius", 0.5f, 2},
         };
         const size_t shown = advanced ? std::size(sliders) : 0;
         const float gap = px(28), column = (panel_width_ - gap) / 2;
@@ -2381,7 +2378,7 @@ void Launcher::page_settings() {
                                 "anisotropy", "gpu_vertices", "sharp_2d", "sharp_textures", "draw_distance", "hud_aspect", "field_of_view",
                                 "letterbox", "motion_blur", "effects", "sharpen", "bloom",
                                 "bloom_threshold", "saturation", "contrast", "vignette",
-                                "effects_advanced", "ambient_occlusion", "ambient_occlusion_radius"}) {
+                                "effects_advanced"}) {
             set_setting(key, setting_default(key));
         }
         setting_save_text("hero_skin_folder", "");
