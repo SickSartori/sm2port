@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.5
+
+### Fixed
+
+- **A gap in the sound no longer leaves it late.** When the PC could not feed the sound device for a moment (a load, another
+  program), the sound went on from where it had stopped while the game had gone on: a scene's speech and music stayed that
+  much behind the picture until its end. The mixer now skips what the gap took, a third of a second at most, as the game
+  does. Measured in the first scene with a gap of 200 ms made on purpose: 160 ms late to the end before, none now.
+
 ## 0.2.4 (2026-12-26)
 
 ### Added
