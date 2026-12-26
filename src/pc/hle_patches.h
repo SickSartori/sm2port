@@ -34,4 +34,7 @@ bool hle_wide_shape();
 // the suit again (a level, a save or a mission loaded), so setting hero_skin gives the chosen costume once more.
 void hle_pack_loaded(const char* name);
 
+// A scene's sound starts now (dsound_hle.cpp): what the world still has to catch up with stays out of the scene.
+void hle_scene_sound_starts();
+
 }  // namespace xport::pc

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -18,6 +19,7 @@
 #include "pc/log.h"
 #include "pc/nv2a.h"
 #include "pc/renderer_d3d11.h"
+#include "pc/scene_sync.h"
 #include "pc/settings.h"
 
 namespace xport::pc {
@@ -447,6 +449,42 @@ volatile uint32_t* find_clock(const Xbe& xbe) {
     std::memcpy(&written, code + 14, 4);
     if (code[0] != 0xA1 || std::memcmp(code + 5, kMiddle, sizeof(kMiddle)) != 0 || read != written) return nullptr;
     return reinterpret_cast<volatile uint32_t*>(static_cast<uintptr_t>(read));
+}
+
+// The world steps by the average of the last 15 passes, so what a stall took is handed out over the 15 after it. One just
+// before a scene's sound started (its first read from a slow disc, shaders being made) was handed out in the scene: the
+// picture ran ahead of the sound by as much until the end (300 ms put there: 320 ms measured on the frames). So the call
+// that steps the world first drops what is left of it when a scene's sound starts.
+constexpr uint32_t kWorldStepCall = 0x0027D396;
+constexpr uint32_t kWorldSteps = 0x004B2878;     // 15 floats, 0.033 each at first
+WorldSteps* g_world_steps = nullptr;
+using StepWorld = void(__fastcall*)(void* world, void* edx, float seconds);
+StepWorld g_step_world = nullptr;
+std::chrono::steady_clock::time_point g_scene_sound;
+uint32_t g_scene_sound_passes = 0;  // still to look at: the pass under way (timed before the sound) and the next (partly)
+
+void __fastcall step_world(void* world, void* edx, float seconds) {
+    if (g_scene_sound_passes) {
+        --g_scene_sound_passes;
+        seconds = forget_stalls(*g_world_steps, std::chrono::duration<float>(std::chrono::steady_clock::now() - g_scene_sound).count());
+    }
+    g_step_world(world, edx, seconds);
+}
+
+void patch_world_step(const Xbe& xbe) {
+    const uint32_t call = find_address(xbe, kWorldStepCall, {0xE8, 0x95, 0xB6, 0xFF, 0xFF});
+    std::vector<uint8_t> first;
+    for (int i = 0; i < 15; ++i) first.insert(first.end(), {0x02, 0x2B, 0x07, 0x3D});  // 0.033
+    const uint32_t steps = find_address(xbe, kWorldSteps, first);
+    if (!call || !steps) {
+        log_line("HLE: the world's step does not match this XBE, a scene's picture may run ahead of its sound");
+        return;
+    }
+    g_world_steps = reinterpret_cast<WorldSteps*>(static_cast<uintptr_t>(steps));
+    g_step_world = reinterpret_cast<StepWorld>(static_cast<uintptr_t>(call + 5 + 0xFFFFB695));
+    const uint32_t relative = address_of(reinterpret_cast<const void*>(&step_world)) - (call + 5);
+    std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(call + 1)), &relative, sizeof(relative));
+    log_line("HLE: the world's step at %08X redirected", call);
 }
 
 // The 3D view's field of view: the game turns its value (1 = 90 degrees, changed by the camera as it goes) into degrees
@@ -927,6 +965,11 @@ uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
 
 bool hle_blanks_at_120() { return g_blanks_at_120; }
 
+void hle_scene_sound_starts() {
+    g_scene_sound = std::chrono::steady_clock::now();
+    g_scene_sound_passes = 2;
+}
+
 void apply_hle_patches(const Xbe& xbe) {
     // The game's frame rate mode (0x4BF698, never written: 1 = 29.97 fps, a frame every second blank; 0 = 59.94 fps,
     // one every blank). The blanks stay at 60 Hz, so at 0 the game draws and steps 60 times a second; when a frame
@@ -976,6 +1019,7 @@ void apply_hle_patches(const Xbe& xbe) {
     } else {
         log_line("HLE: game clock not found, no fixed time of day");
     }
+    patch_world_step(xbe);
     patch_motion_blur(xbe);
     patch_video_modes(xbe);
     patch_wide_shape(xbe);
