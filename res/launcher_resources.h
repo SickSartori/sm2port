@@ -8,3 +8,5 @@
 #define IDR_LAUNCHER_MUSIC 206
 #define IDR_LAUNCHER_BG_FIRST 207  // 207..214: the 8 background pictures
 #define IDR_LAUNCHER_BG_COUNT 8
+#define IDR_LOGO 215
+#define IDR_TITLE_LOGO 216  // laid over the game's title picture

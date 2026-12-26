@@ -6,11 +6,15 @@
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "pc/exec_memory.h"
 #include "pc/game_pause.h"
+#include "pc/hero_skins.h"
 #include "pc/log.h"
 #include "pc/nv2a.h"
 #include "pc/renderer_d3d11.h"
@@ -145,6 +149,7 @@ struct JumpPatch {
 // like the patched loop at 0x3C450D).
 // The game's own KeWaitForSingleObject (in edi at the hook) waits on the event as before, so its set wakes the game
 // at once; a timeout of 1 ms looks at the fence. (Polling with Sleep(1) cost frames: up to 15 ms a wait.)
+void __stdcall wait_near_fence(uint32_t device, uint32_t fence);
 using KeWaitForSingleObjectFunction = int32_t(__stdcall*)(uint32_t object, uint32_t reason, uint32_t mode,
                                                           uint32_t alertable, int64_t* timeout);
 void __cdecl wait_fence_or_event(uint32_t device, uint32_t fence, uint32_t wait_function) {
@@ -153,7 +158,13 @@ void __cdecl wait_fence_or_event(uint32_t device, uint32_t fence, uint32_t wait_
     const auto* done = reinterpret_cast<volatile uint32_t*>(*reinterpret_cast<volatile uint32_t*>(device + 0x30));
     for (;;) {
         int64_t timeout = -10000;  // 1 ms, relative, in 100 ns
-        if (wait(device + 0x1DCC, 6, 1, 0, &timeout) == 0) return;  // Executive, UserMode, as the game's own call
+        if (wait(device + 0x1DCC, 6, 1, 0, &timeout) == 0) {  // Executive, UserMode, as the game's own call
+            // The event can be one left set by an earlier wait that ended on its fence, and it comes when the GPU
+            // thread reads the method, before that fence is drawn: either way the fence may not be passed yet, and
+            // the caller (D3D's MakeSpace) then hands out the space behind it without reading GET again.
+            wait_near_fence(device, fence);
+            return;
+        }
         // Most waits outlast 1 ms with the event still to come (the GPU is simply far from the fence): sleep on it
         // again. Spinning here instead (4 ms of SwitchToThread after each timeout) kept the game's core busy most of
         // the time (mc3port: 650 ms a second in a drive, 28 Nov 2026).
@@ -445,8 +456,36 @@ constexpr uint32_t kFieldOfViewSites[] = {0x00261AAE, 0x0026BEA0};
 float g_fov_constant = 0;
 volatile float g_fov_degrees = 0;
 
+void update_view_culling();
+
 void scale_field_of_view() {
     if (g_fov_constant) g_fov_degrees = g_fov_constant * std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
+    update_view_culling();
+}
+
+// Setting motion_blur 0: the game's full-screen motion blur (World 0x25BD10, its strength set by the scripts and by
+// Spider-Man's moves, attacks among them) starts by asking its developer option DISABLE_FULLSCREEN_BLUR (flag 86 of the
+// options read from game.ini, never set on a retail disc) and leaves when it is on. The jump taken then, jnz, becomes
+// an unconditional jmp while the setting is 0: "0F 85 rel32" and "90 E9 rel32" end at the same place, and the two bytes
+// changed are aligned, so the game's thread sees one or the other. Found in WebBug2's notes (the flag and the function).
+constexpr uint32_t kMotionBlurOption = 0x0025BA1F;  // push 56h; call option; test al,al; jnz the end
+uint8_t* g_motion_blur_jump = nullptr;
+
+void apply_motion_blur() {
+    if (!g_motion_blur_jump) return;
+    const bool off = setting("motion_blur") == 0;
+    if ((g_motion_blur_jump[0] == 0x90) == off) return;
+    *reinterpret_cast<volatile uint16_t*>(g_motion_blur_jump) = off ? 0xE990 : 0x850F;
+    log_line("HLE: the game's full-screen motion blur %s", off ? "off" : "on, as the game's");
+}
+
+void patch_motion_blur(const Xbe& xbe) {
+    if (const uint32_t address = find_address(xbe, kMotionBlurOption, {0x6A, 0x56, 0xE8, 0x2A, 0x8F, 0x04, 0x00, 0x84, 0xC0, 0x0F, 0x85})) {
+        g_motion_blur_jump = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address) + 9);
+        apply_motion_blur();
+    } else {
+        log_line("HLE: motion blur option at %08X does not match this XBE, the blur stays on", kMotionBlurOption);
+    }
 }
 
 void patch_field_of_view(const Xbe& xbe) {
@@ -469,6 +508,24 @@ void patch_field_of_view(const Xbe& xbe) {
     scale_field_of_view();
 }
 
+// The game registers its video modes by a mask of bits (World 0x34EFB0): 1 = NTSC 4:3, 2 = PAL 4:3, 4 = NTSC 16:9,
+// 8 = PAL 16:9, 10h = 480p... and asks for 13h, no 16:9 one (World 0x28E0D3). On a PAL console, as the port says it is,
+// it takes the last PAL mode of the list (World 0x34F6C0), so its camera stayed 4:3 and the port showed that picture
+// stretched to 16:9 (issue 13). With widescreen on the PAL 16:9 mode is registered too: the same 640x576 picture, with
+// the camera's shape 16/9 (World 0x344A1C).
+constexpr uint32_t kVideoModesMask = 0x0028DDD3;  // World 0x28E0D3: push 13h; call 34EFB0h
+
+void patch_video_modes(const Xbe& xbe) {
+    if (setting_at_start("widescreen") == 0) return;
+    const uint32_t address = find_address(xbe, kVideoModesMask, {0x6A, 0x13, 0xE8, 0xD6, 0x0E, 0x0C, 0x00});
+    if (!address) {
+        log_line("HLE: video modes at %08X do not match this XBE, the game's camera stays 4:3", kVideoModesMask);
+        return;
+    }
+    reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address))[1] = 0x1B;
+    log_line("HLE: video modes at %08X: PAL 16:9 registered too", address);
+}
+
 // Setting widescreen 2: the camera's shape in the game's widescreen mode, 16/9, read once (World 0x344A20) into the
 // camera; its perspective keeps the vertical angle, so the screen's wider shape (renderer_aspect) widens the view to
 // the sides.
@@ -486,6 +543,295 @@ void patch_wide_shape(const Xbe& xbe) {
     std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(address)), &shape, sizeof(shape));
     g_wide_shape = true;
     log_line("HLE: widescreen shape at %08X set to %.3f", address, shape);
+}
+
+// --- the view's shape and what the game culls ---
+//
+// The game's field of view (World 0x4B2B64, 1 = 90 degrees, changed by the camera as it goes) is the HORIZONTAL angle
+// of a 4:3 picture. The perspective (World 0x343A85) keeps it and takes the vertical angle from the camera's shape
+// ([render state + 0x20C], 4/3, or 16/9 in the widescreen mode, World 0x344A1C):
+//   vertical = 2 atan(tan(horizontal / 2) / shape)
+// so the game's 16:9 shows the width of its 4:3 picture with less above and below ("Vert-"), which looks like a 4:3
+// picture stretched. Setting wide_view: the vertical angle of 4:3 instead (fdiv [shape] reads 4/3), and the shape
+// widens the view to the sides, as games made for 16:9 do.
+//
+// What the game draws is chosen against planes made from the same variable, also for 90 degrees across and the shape
+// of 4:3, whatever the screen and the port's field of view (World 0x261940 and 0x26BF20): with field_of_view above
+// 100 or a wider view, objects near the sides were left out of a picture that shows them. Those planes read the
+// port's values, updated every frame from the game's angle of the moment:
+// - the angle that makes the side planes, fov times pi/4 in the game (World 0x261952, 0x26C010): the real half angle
+//   across, from the field of view and the shape, over fov;
+// - the one for the top and bottom planes (World 0x26C0EA, with 0.75 for 4:3 after it): pi/4 times field_of_view;
+// - the 4:3 shape of the corners (World 0x261940: x sin, y 0.75 sin, z cos; 0x2619EB and 0x261A58): vertical over
+//   horizontal of the real view.
+// A little wider than the picture (kCullMargin), as the angle can change between this frame's update and the planes.
+constexpr uint32_t kProjectionShapeDivide = 0x003437A6;  // World 0x343AA6: fdiv dword ptr [eax+1CCh]
+constexpr uint32_t kCullSidesFirst = 0x00261652;         // World 0x261952: fmul dword ptr [pi/4]
+constexpr uint32_t kCullSidesSecond = 0x0026BD10;        // World 0x26C010: fmul dword ptr [pi/4]
+constexpr uint32_t kCullTopBottom = 0x0026BDEA;          // World 0x26C0EA: fmul dword ptr [pi/4]
+constexpr uint32_t kCullCornerUp = 0x002616EB;           // World 0x2619EB: mulss xmm2, dword ptr [0.75]
+constexpr uint32_t kCullCornerDown = 0x00261758;         // World 0x261A58: mulss xmm2, dword ptr [-0.75]
+constexpr uint32_t kQuarterPi = 0x004778C4;              // World 0x477BA4
+constexpr uint32_t kThreeQuarters = 0x00475988;          // World 0x475C68
+constexpr uint32_t kMinusThreeQuarters = 0x00453888;     // World 0x453B68
+constexpr uint32_t kGameFieldOfView = 0x004B28C4;        // World 0x4B2B64
+constexpr uint32_t kCameraShape = 0x00344707;            // World 0x344A07: mov eax,[video mode]; mov cl,[eax+0Dh]
+constexpr float kCullMargin = 1.03f;
+constexpr float kQuarterPiValue = 0.78539753f;           // the game's own
+
+const float g_four_thirds = 4.0f / 3.0f;
+bool g_wide_view = false;
+bool g_culling_patched = false;
+volatile float g_cull_sides = kQuarterPiValue;
+volatile float g_cull_top_bottom = kQuarterPiValue;
+volatile float g_cull_corner_up = 0.75f;
+volatile float g_cull_corner_down = -0.75f;
+const volatile float* g_game_fov = nullptr;
+const uint8_t* const volatile* g_video_mode = nullptr;
+
+// The missions' markers and the other pieces placed over the world are projected apart, by a lens the game makes for
+// 90 degrees and 4:3 whatever the picture is (World 0x26BFE0: angle = fov times pi/2, then 0.75 pushed as height over
+// width, for World 0x2861E0): with a wider view, or field_of_view above 100, they were drawn away from their place.
+// One out of the picture stays, with an arrow, at 37.8 degrees from the middle, 0.776 of the way to the side of a 4:3
+// picture: the same share of the real one. While the scene is drawn the angle is half the perspective's degrees times
+// 0.84 in radians (World 0x1FE228), otherwise a constant (World 0x1FE232).
+constexpr uint32_t kMarkerLens = 0x0026BCE0;  // World 0x26BFE0: mulss xmm0,[pi/2]; push edx; push eax; push 0.75
+constexpr uint32_t kMarkerEdge = 0x001FDF32;  // World 0x1FE232: movss xmm0,[0.65973 radians]
+constexpr uint32_t kMarkerEdgePerDegree = 0x001FDF28;  // World 0x1FE228: mulss xmm0,[0.0146608]
+constexpr float kMarkerEdgeValue = 0.65973389f;
+constexpr float kMarkerEdgePerDegreeValue = 0.014660765f;
+volatile float g_marker_angle = 2 * kQuarterPiValue;
+volatile float g_marker_edge = kMarkerEdgeValue;
+volatile float g_marker_edge_per_degree = kMarkerEdgePerDegreeValue;
+float* g_marker_shape = nullptr;  // the 0.75 in the game's code
+
+void update_view_culling() {
+    if (!g_culling_patched) return;
+    const float scale = std::clamp(setting("field_of_view"), 50.0f, 150.0f) / 100;
+    // The camera's shape as the game sets it (World 0x344A07): from the chosen video mode's wide flag. Not from the
+    // camera's own copy ([World 0x50BDF0] + 0x20C): that pointer is null while the game reads the controllers, when this
+    // runs, and the planes stayed those of 4:3 whatever the picture was.
+    const bool wide = g_video_mode && *g_video_mode && (*g_video_mode)[0x0D];
+    const float shape = !wide ? 4.0f / 3.0f : g_wide_shape ? renderer_aspect() : 16.0f / 9.0f;
+    float fov = g_game_fov ? *g_game_fov : 1.0f;
+    if (!(fov > 0.05f && fov < 3)) fov = 1;
+    // tan of the half angles of the picture: across from the game's angle (with the port's field of view), and the
+    // shape. With wide_view the height is the 4:3 one and the width the shape's; without, the width is the 4:3 one.
+    const float half = std::min(fov * scale * kQuarterPiValue, 1.5f);
+    const float across = g_wide_view ? std::tan(half) * 0.75f * shape : std::tan(half);
+    const float up = across / shape;
+    const float side_angle = std::min(std::atan(across) * kCullMargin, 1.55f);
+    g_cull_sides = side_angle / fov;
+    g_cull_top_bottom = std::min(std::atan(up / 0.75f) * kCullMargin, 1.55f) / fov;
+    g_cull_corner_up = up / across;
+    g_cull_corner_down = -up / across;
+    if (g_marker_shape) {
+        g_marker_angle = 2 * std::atan(across) / fov;
+        const float edge = std::atan(std::tan(kMarkerEdgeValue) * across);
+        g_marker_edge = edge;
+        g_marker_edge_per_degree = edge / (45 * fov * scale);
+        const float height = up / across;
+        if (*g_marker_shape != height) *g_marker_shape = height;
+    }
+}
+
+void patch_marker_lens(const Xbe& xbe) {
+    // An instruction on xmm0 that reads the game's constant, whose value is checked: reads the port's copy instead.
+    const auto redirect = [&](uint32_t site, uint8_t operation, float value, const volatile float* ours) {
+        const uint32_t address = build_address(xbe, site);
+        auto* code = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address));
+        const uint8_t start[] = {0xF3, 0x0F, operation, 0x05};
+        uint32_t constant = 0;
+        if (address && std::memcmp(code, start, sizeof(start)) == 0) std::memcpy(&constant, code + 4, 4);
+        if (!constant || std::abs(*reinterpret_cast<const float*>(static_cast<uintptr_t>(constant)) - value) > 0.001f) {
+            log_line("HLE: markers at %08X do not match this XBE, not changed", site);
+            return static_cast<uint8_t*>(nullptr);
+        }
+        const uint32_t copy = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ours));
+        std::memcpy(code + 4, &copy, 4);
+        return code;
+    };
+    static const uint8_t kPush[] = {0x52, 0x50, 0x68, 0x00, 0x00, 0x40, 0x3F};
+    const uint32_t shape = find_address(xbe, kMarkerLens + 8, std::vector<uint8_t>(std::begin(kPush), std::end(kPush)));
+    if (!shape || !redirect(kMarkerLens, 0x59, 2 * kQuarterPiValue, &g_marker_angle)) return;
+    g_marker_shape = reinterpret_cast<float*>(static_cast<uintptr_t>(shape) + 3);
+    redirect(kMarkerEdge, 0x10, kMarkerEdgeValue, &g_marker_edge);
+    redirect(kMarkerEdgePerDegree, 0x59, kMarkerEdgePerDegreeValue, &g_marker_edge_per_degree);
+    log_line("HLE: the markers over the world follow the view");
+}
+
+void patch_view(const Xbe& xbe) {
+    const auto operand = [](const volatile float* value) {
+        return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(value));
+    };
+    const auto with_address = [](std::vector<uint8_t> bytes, uint32_t address) {
+        std::memcpy(&bytes[bytes.size() - 4], &address, 4);
+        return bytes;
+    };
+    // The operand (the last 4 bytes of the instruction) of each site, once its bytes are checked.
+    const auto redirect = [&](const char* name, uint32_t site, const std::vector<uint8_t>& original, uint32_t value) {
+        const uint32_t address = find_address(xbe, site, original);
+        if (!address) {
+            log_line("HLE: %s at %08X does not match this XBE, not changed", name, site);
+            return false;
+        }
+        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(address) + original.size() - 4), &value, 4);
+        return true;
+    };
+
+    g_wide_view = setting_at_start("widescreen") != 0 && setting_at_start("wide_view") != 0;
+    if (g_wide_view) {
+        // fdiv dword ptr [eax+1CCh] (D8 B0) becomes fdiv dword ptr [4/3] (D8 35), the same 6 bytes.
+        const uint32_t address = find_address(xbe, kProjectionShapeDivide, {0xD8, 0xB0, 0xCC, 0x01, 0x00, 0x00});
+        if (address) {
+            auto* code = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address));
+            const uint32_t value = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_four_thirds));
+            code[1] = 0x35;
+            std::memcpy(code + 2, &value, 4);
+            log_line("HLE: perspective at %08X keeps the 4:3 height, the screen's shape widens the view", address);
+        } else {
+            g_wide_view = false;
+            log_line("HLE: perspective at %08X does not match this XBE, the view stays the game's", kProjectionShapeDivide);
+        }
+    }
+
+    const uint32_t quarter_pi = build_address(xbe, kQuarterPi);
+    const uint32_t three_quarters = build_address(xbe, kThreeQuarters);
+    const uint32_t minus_three_quarters = build_address(xbe, kMinusThreeQuarters);
+    const std::vector<uint8_t> fmul = with_address({0xD8, 0x0D, 0, 0, 0, 0}, quarter_pi);
+    // All or none: planes of two different shapes would leave holes.
+    struct Site { const char* name; uint32_t site; std::vector<uint8_t> original; const volatile float* value; };
+    const Site sites[] = {
+        {"view culling, sides", kCullSidesFirst, fmul, &g_cull_sides},
+        {"view culling, sides (second camera)", kCullSidesSecond, fmul, &g_cull_sides},
+        {"view culling, top and bottom (second camera)", kCullTopBottom, fmul, &g_cull_top_bottom},
+        {"view culling, upper corners", kCullCornerUp, with_address({0xF3, 0x0F, 0x59, 0x15, 0, 0, 0, 0}, three_quarters),
+         &g_cull_corner_up},
+        {"view culling, lower corners", kCullCornerDown,
+         with_address({0xF3, 0x0F, 0x59, 0x15, 0, 0, 0, 0}, minus_three_quarters), &g_cull_corner_down},
+    };
+    for (const Site& site : sites) {
+        if (!quarter_pi || !find_address(xbe, site.site, site.original)) {
+            log_line("HLE: %s at %08X does not match this XBE, culling stays the game's", site.name, site.site);
+            return;
+        }
+    }
+    for (const Site& site : sites) redirect(site.name, site.site, site.original, operand(site.value));
+    g_game_fov = reinterpret_cast<const volatile float*>(static_cast<uintptr_t>(build_address(xbe, kGameFieldOfView)));
+    if (const uint32_t address = build_address(xbe, kCameraShape)) {
+        const auto* code = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(address));
+        static const uint8_t kFlag[] = {0x8A, 0x48, 0x0D};
+        uint32_t mode = 0;
+        std::memcpy(&mode, code + 1, 4);
+        if (code[0] == 0xA1 && std::memcmp(code + 5, kFlag, sizeof(kFlag)) == 0) {
+            g_video_mode = reinterpret_cast<const uint8_t* const volatile*>(static_cast<uintptr_t>(mode));
+        } else {
+            log_line("HLE: camera's shape at %08X does not match this XBE, culling stays that of 4:3", kCameraShape);
+        }
+    }
+    g_culling_patched = true;
+    patch_marker_lens(xbe);
+    update_view_culling();
+    log_line("HLE: view culling follows the field of view and the picture's shape");
+}
+
+// Setting hero_skin: the hero's costume, by the game's own costume change, the one its missions use (World 0x2F4390:
+// the scripts' spidey_change_costume(str), which has the world (World 0x23FBE0) load the costume's pack, PETER_PARKER
+// or SPIDEY_UNMASKED in AMALGA_XB.PAK, and give its model to the hero; "spiderman" brings the suit back). Only the
+// model changes: the scripts' Peter scenes also take away swinging, crawling and the rest (PUNY_HUMAN and others),
+// which is not done here. Called as a script calls it, from hle_frame: a fake script context whose stack holds the
+// name. Two seconds of play after a new hero appears, or after the game reads the suit's pack again (a level, a save
+// or the end of a mission that changed the costume: the hero is in the suit again, maybe at the same address), and
+// at once when the setting changes. A mission that changes the costume itself keeps its own meanwhile.
+constexpr uint32_t kChangeCostume = 0x002F4090;  // World 0x2F4390
+constexpr uint32_t kReadsHero = 0x0007B41B;      // World 0x7B71B: takes the hero, at +0x1AC of the world
+constexpr ULONGLONG kCostumeSettleMs = 2000;
+using ScriptCommand = uint8_t(__stdcall*)(void* context, uint32_t unused);
+ScriptCommand g_change_costume = nullptr;
+const volatile uint32_t* g_hero_world = nullptr;
+const volatile uint32_t* g_costume_world = nullptr;
+std::atomic<bool> g_changing_costume{false};  // the port's own change runs: its reads of SPIDERMAN are not the game's
+std::atomic<bool> g_suit_again{false};
+
+void patch_hero_skin(const Xbe& xbe) {
+    static const std::vector<uint8_t> kStart = {0x6A, 0xFF, 0x68};
+    // sub esp,0Ch; mov eax,[esp+1Ch]; mov ecx,[eax+104h]; add ecx,-4: the name taken from the script's stack
+    static const std::vector<uint8_t> kPop = {0x83, 0xEC, 0x0C, 0x8B, 0x44, 0x24, 0x1C, 0x8B, 0x88,
+                                              0x04, 0x01, 0x00, 0x00, 0x83, 0xC1, 0xFC};
+    const uint32_t address = find_address(xbe, kChangeCostume, kStart);
+    if (!address || !find_address(xbe, kChangeCostume + 0x15, kPop)) {
+        log_line("HLE: costume change at %08X does not match this XBE, setting hero_skin does nothing", kChangeCostume);
+        return;
+    }
+    // The two pointers are in the uninitialised data, with no bytes to check there: taken from code that reads them.
+    const auto pointer_read = [&](uint32_t site, const std::vector<uint8_t>& before, const std::vector<uint8_t>& after) {
+        uint32_t pointer = 0;
+        const uint32_t code = find_address(xbe, site, before);
+        const auto operand = static_cast<uint32_t>(before.size());
+        if (code && find_address(xbe, site + operand + 4, after)) {
+            std::memcpy(&pointer, reinterpret_cast<const void*>(static_cast<uintptr_t>(code + operand)), 4);
+        }
+        return reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(pointer));
+    };
+    // mov eax,[world]; mov ecx,[eax+1ACh]; mov edx,[ecx]; call [edx+104h]
+    g_hero_world = pointer_read(kReadsHero, {0xA1}, {0x8B, 0x88, 0xAC, 0x01, 0x00, 0x00, 0x8B, 0x11, 0xFF, 0x92, 0x04, 0x01});
+    // In the costume change, what it runs on: mov ecx,[pointer]; mov dword ptr [esp+18h],0
+    g_costume_world = pointer_read(kChangeCostume + 0x3F, {0x8B, 0x0D}, {0xC7, 0x44, 0x24, 0x18, 0x00, 0x00, 0x00, 0x00});
+    if (!g_hero_world || !g_costume_world) {
+        log_line("HLE: the hero or the costume change's world not found in this XBE, setting hero_skin does nothing");
+        return;
+    }
+    g_change_costume = reinterpret_cast<ScriptCommand>(static_cast<uintptr_t>(address));
+    log_line("HLE: costume change at %08X", address);
+}
+
+void apply_hero_skin() {
+    // The costume change runs the game's frames while its pack loads, and they come back here.
+    static bool changing = false;
+    if (!g_change_costume || changing) return;
+    // A skin of the player's own (the launcher changes it while the game runs): its textures at once, whatever the hero
+    // is doing; its costume below, with the built-in choices.
+    static std::string skin_shown;
+    static int skin_costume = -1;
+    if (const std::string name = setting_text("hero_skin_folder"); name != skin_shown) {
+        skin_shown = name;
+        const std::optional<HeroSkin> skin = hero_skin(hero_skin_places(), name);
+        skin_costume = skin ? skin->costume : -1;
+        renderer_replacement_folder(skin ? skin->textures.c_str() : "");
+        if (skin) log_line("HLE: hero skin %s on %s", name.c_str(), kHeroCostumes[skin->costume]);
+        else log_line("HLE: hero skin %s%s", name.empty() ? "none" : name.c_str(), name.empty() ? "" : " not found");
+    }
+    static uint32_t hero_seen = 0;
+    static ULONGLONG last = 0, played = 0;  // ms; how long the game has run with this hero
+    static int worn = 0;  // what the port last gave this hero; a new one starts in the suit
+    const uint32_t world = *g_hero_world;
+    const uint32_t hero = world ? *reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(world) + 0x1AC) : 0;
+    if (hero != hero_seen || g_suit_again.exchange(false)) hero_seen = hero, played = 0, worn = 0;
+    const ULONGLONG now = GetTickCount64();
+    const ULONGLONG passed = std::min<ULONGLONG>(now - last, 100);  // a load or a pause between two frames is not play
+    last = now;
+    if (!hero || !*g_costume_world || game_paused()) return;
+    if (played < kCostumeSettleMs) {
+        played += passed;
+        return;
+    }
+    const int costume = skin_costume >= 0 ? skin_costume : std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
+    if (costume == worn) return;
+    worn = costume;
+    // The script context's stack pointer (+0x104) is just past the name, as the script interpreter leaves it.
+    alignas(16) static uint8_t context[0x200];
+    static uint32_t stack[2];
+    stack[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kHeroCostumes[costume]));
+    const auto top = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&stack[1]));
+    std::memcpy(context + 0x104, &top, sizeof(top));
+    log_line("HLE: hero costume %s", kHeroCostumes[costume]);
+    changing = true;
+    g_changing_costume = true;
+    g_change_costume(context, 0);
+    g_changing_costume = false;
+    changing = false;
+    g_suit_again = false;  // the port's own reads of the suit's pack, if any
+    log_line("HLE: hero costume %s done", kHeroCostumes[costume]);
 }
 
 // Setting draw_distance (percent; 100 = like the game), applied at start. Two read-only tables of the game, scaled:
@@ -507,8 +853,19 @@ std::vector<uint8_t> float_bytes(std::initializer_list<float> values) {
     return bytes;
 }
 
+// Whether every "near objects" patch fits this build: with any of them missing the lists keep the game's 750 entries.
+bool near_objects_lists_grow(const Xbe& xbe) {
+    return std::all_of(std::begin(kPatches), std::end(kPatches), [&](const Patch& patch) {
+        return std::strncmp(patch.name, "near objects", 12) != 0 || find_address(xbe, patch.address, patch.original);
+    });
+}
+
 void patch_draw_distance(const Xbe& xbe) {
-    const float s = std::clamp(setting_at_start("draw_distance"), 50.0f, 300.0f) / 100;  // 300: the most tried
+    float s = std::clamp(setting_at_start("draw_distance"), 50.0f, 300.0f) / 100;  // 300: the most tried
+    if (s > 2 && !near_objects_lists_grow(xbe)) {
+        log_line("HLE: draw distance kept at 200%%: the near objects lists cannot grow on this XBE");
+        s = 2;
+    }
     if (s == 1) return;
     if (const uint32_t table = find_address(xbe, kFadeTable, float_bytes({1, 20, 20, 400, 400, 1}))) {
         auto* e = reinterpret_cast<float*>(static_cast<uintptr_t>(table));
@@ -534,7 +891,14 @@ void patch_draw_distance(const Xbe& xbe) {
 
 }  // namespace
 
+// Set once the game's step is made for 120 fps, before the GPU's thread starts.
+static bool g_blanks_at_120 = false;
+
 bool hle_wide_shape() { return g_wide_shape; }
+
+void hle_pack_loaded(const char* name) {
+    if (!g_changing_costume && std::strcmp(name, "SPIDERMAN") == 0) g_suit_again = true;
+}
 
 void hle_frame() {
     const float hour = setting("time_of_day");
@@ -547,6 +911,8 @@ void hle_frame() {
         *g_clock = g_clock_before;
     }
     scale_field_of_view();
+    apply_motion_blur();
+    apply_hero_skin();
 }
 
 uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
@@ -558,6 +924,8 @@ uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
         default: return 0;
     }
 }
+
+bool hle_blanks_at_120() { return g_blanks_at_120; }
 
 void apply_hle_patches(const Xbe& xbe) {
     // The game's frame rate mode (0x4BF698, never written: 1 = 29.97 fps, a frame every second blank; 0 = 59.94 fps,
@@ -575,6 +943,7 @@ void apply_hle_patches(const Xbe& xbe) {
             std::memcpy(original.data(), &rate, sizeof(rate));
             if (const uint32_t constant = setting_at_start("frame_rate") >= 120 ? find_address(xbe, 0x0048F158, original) : 0) {
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(constant)) = rate * 2;
+                g_blanks_at_120 = true;
                 log_line("HLE: frame rate at %08X set to 119.88 fps", constant);
                 // Two places take seconds from the blank of the last swap times 1/60 (0x46689C), not from the step:
                 // the renderer's time (0x344290) and a repeating one, of which 0x307C9A keeps the fraction. At 120 Hz
@@ -594,7 +963,7 @@ void apply_hle_patches(const Xbe& xbe) {
                     }
                 }
             } else if (setting_at_start("frame_rate") >= 120) {
-                log_line("HLE: frame rate constant not found, the game would run at double speed at 120 fps");
+                log_line("HLE: frame rate constant not found, the game stays at 60 fps");
             }
         } else {
             log_line("HLE: frame rate mode not found, the game stays at 29.97 fps");
@@ -607,9 +976,13 @@ void apply_hle_patches(const Xbe& xbe) {
     } else {
         log_line("HLE: game clock not found, no fixed time of day");
     }
-    patch_field_of_view(xbe);
+    patch_motion_blur(xbe);
+    patch_video_modes(xbe);
     patch_wide_shape(xbe);
+    patch_view(xbe);
+    patch_field_of_view(xbe);
     patch_draw_distance(xbe);
+    patch_hero_skin(xbe);
     g_kick_off_return = build_address(xbe, 0x003C424B);
     g_read_get_return = build_address(xbe, 0x003C4099);
     g_near_fence_return = build_address(xbe, 0x003C4511);

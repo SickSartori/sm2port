@@ -39,7 +39,8 @@
     "label": "Checking that Direct3D 11 starts on this PC (a few seconds)"
   },
   "saves": [
-    "{install}/xbox_hdd"
+    "{install}/xbox_hdd",
+    "{install}/saves_backup"
   ],
   "config": [
     {
@@ -75,6 +76,17 @@
         { "label": "Italiano", "set": { "game_language": "6" } }
       ],
       "defaults": { "game_language": "0" }
+    },
+    {
+      "id": "hero",
+      "label": "Hero",
+      "help": "Only the look changes: every move stays. A skin of your own, chosen in sm2port's launcher, goes over this.",
+      "choices": [
+        { "label": "Spider-Man", "set": { "hero_skin": "0" } },
+        { "label": "Peter Parker", "set": { "hero_skin": "1" } },
+        { "label": "Spider-Man (Unmasked)", "set": { "hero_skin": "2" } }
+      ],
+      "defaults": { "hero_skin": "0" }
     },
     {
       "id": "frame_rate",
@@ -294,7 +306,7 @@
     {
       "id": "modern_effects",
       "label": "Modern effects",
-      "help": "Glow, sharpening, colour, vignette and ambient occlusion; F10 switches them while playing.",
+      "help": "Glow, sharpening, colour and vignette; F10 switches them while playing.",
       "choices": [
         {
           "label": "On",
@@ -355,6 +367,34 @@
       ],
       "defaults": {
         "mouse_look": "1"
+      }
+    },
+    {
+      "id": "mouse_camera_hold",
+      "label": "Camera goes back behind Spider-Man",
+      "help": "With the mouse camera: when the game's own camera takes over again after the mouse stops.",
+      "choices": [
+        {
+          "label": "At once",
+          "set": {
+            "mouse_camera_hold": "0"
+          }
+        },
+        {
+          "label": "After 3 seconds",
+          "set": {
+            "mouse_camera_hold": "3"
+          }
+        },
+        {
+          "label": "Never",
+          "set": {
+            "mouse_camera_hold": "-1"
+          }
+        }
+      ],
+      "defaults": {
+        "mouse_camera_hold": "3"
       }
     },
     {

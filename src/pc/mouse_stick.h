@@ -31,4 +31,11 @@ inline int16_t mouse_skip_dead_zone(int16_t axis, float dead_zone) {
     return static_cast<int16_t>(std::copysign(std::min(1.0f, dead_zone + m * (1 - dead_zone)), f) * 32767.0f);
 }
 
+// Setting mouse_camera_hold: whether the camera stays where the mouse left it, `idle_ms` after the mouse last moved.
+// `seconds` < 0: the game's own cameras never take it back by themselves. `moved`: the mouse has turned it at all;
+// until then it is the game's, whatever the setting (a time counted from 0 held it from the first frame).
+inline bool mouse_holds_camera(bool moved, uint64_t idle_ms, float seconds) {
+    return moved && (seconds < 0 || static_cast<float>(idle_ms) < seconds * 1000);
+}
+
 }  // namespace xport::pc

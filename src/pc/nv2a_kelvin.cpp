@@ -62,6 +62,9 @@ struct Kelvin {
     VertexProgram vertex_program;
     Vec4 constants[kVshConstants] = {};
     uint32_t constant_load = 0;
+    // Bumped by every method that writes the transform state the renderer keeps between draws (the vertex programs'
+    // constants, the matrices, texgen and lights): unchanged, a draw's constants need not be queued again.
+    uint32_t transform_generation = 1;
     float clip_min = 0, clip_max = 16777215.0f;
 
     uint32_t array_format[kVshAttributes] = {};
@@ -631,6 +634,9 @@ void prepare_draw_state() {
 // from the first draw), to see what the frames are made of.
 // (Globals, not statics: draw is a template, and each instantiation would get its own window.)
 void update_debug_window() {
+    // Called for every draw: with no window set (SM2_DEBUG_FRAME_AT) and none asked for (F9) it does nothing, without
+    // the clock and the atomic exchange below.
+    if (g_window_start == ~0ull && !g_window_requested.load(std::memory_order_relaxed)) return;
     const ULONGLONG now = GetTickCount64();
     if (!g_window_start) {
         char value[32] = {};
@@ -697,12 +703,13 @@ struct VertexSource {
     const uint32_t* inline_offsets = nullptr;         // ...and each attribute's offset in a vertex
 };
 
-// Collects what a GPU vertex shader needs to read a draw's vertices: `data` (the guest memory they occupy, as it is),
+// Collects what a GPU vertex shader needs to read a draw's vertices: `data` (the guest memory they occupy, as it is,
+// in pieces the renderer copies straight into its queue),
 // `layout` (per attribute, see FixedFunctionConstants::attribute_layout; only those in `attributes` with an array),
 // `defaults` and `order` (the triangle list of vertex numbers). False when the vertices cannot be read that way.
 bool gather_vertex_data(uint32_t count, const VertexSource& source, uint32_t attributes, int32_t (*layout)[4],
-                        float (*defaults)[4], std::vector<uint8_t>& data, std::vector<uint32_t>& order) {
-    data.clear();
+                        float (*defaults)[4], VertexPieces& data, std::vector<uint32_t>& order) {
+    data.count = 0, data.total = 0;
     order.clear();
     append_triangles(g_k.primitive, count, order);
     for (uint32_t a = 0; a < kVshAttributes; ++a) {
@@ -716,7 +723,8 @@ bool gather_vertex_data(uint32_t count, const VertexSource& source, uint32_t att
     }
     if (source.inline_bytes) {
         for (uint32_t a = 0; a < kVshAttributes; ++a) layout[a][0] = static_cast<int32_t>(source.inline_offsets[a]);
-        data.assign(source.inline_bytes, source.inline_bytes + static_cast<size_t>(count) * source.inline_stride);
+        data.bytes[0] = source.inline_bytes, data.sizes[0] = count * source.inline_stride;
+        data.count = 1, data.total = data.sizes[0];
     } else {
         // Only the part of each array between the lowest and the highest index is uploaded; arrays close together
         // in memory (usually one interleaved buffer) share one copy.
@@ -742,10 +750,10 @@ bool gather_vertex_data(uint32_t count, const VertexSource& source, uint32_t att
         for (uint32_t i = 0; i < used;) {
             uint32_t j = i + 1, end = ranges[i].end;
             while (j < used && ranges[j].start <= end + kMergeGap) end = std::max(end, ranges[j++].end);
-            const size_t at = data.size();
+            const size_t at = data.total;
             if (at + (end - ranges[i].start) > kMaximumBytes) return false;
-            const uint8_t* bytes = physical_pointer(ranges[i].start);
-            data.insert(data.end(), bytes, bytes + (end - ranges[i].start));
+            data.bytes[data.count] = physical_pointer(ranges[i].start), data.sizes[data.count] = end - ranges[i].start;
+            data.total += data.sizes[data.count++];
             for (uint32_t k = i; k < j; ++k) {
                 layout[ranges[k].attribute][0] =
                     static_cast<int32_t>(static_cast<int64_t>(at) + ranges[k].address - ranges[i].start);
@@ -754,7 +762,7 @@ bool gather_vertex_data(uint32_t count, const VertexSource& source, uint32_t att
         }
         for (uint32_t& vertex : order) vertex = indices[vertex];
     }
-    data.resize((data.size() + 3) / 4 * 4 + 8);  // whole words, and room for the shader's two-word reads
+    data.total = (data.total + 3) / 4 * 4 + 8;  // whole words, and room for the shader's two-word reads (zeros)
     return true;
 }
 
@@ -764,30 +772,38 @@ bool draw_fixed_function_on_gpu(const SurfaceState& target, uint32_t count, cons
     LARGE_INTEGER pack_start, pack_end;
     QueryPerformanceCounter(&pack_start);
     static FixedFunctionConstants c;  // GPU thread only
-    static std::vector<uint8_t> data;
+    static VertexPieces data;
     static std::vector<uint32_t> order;
     if (!gather_vertex_data(count, source, kGpuAttributes, c.attribute_layout, c.attribute_default, data, order)) {
         return false;
     }
 
     if (g_k.skin_mode) log_once(0x2001, "fixed-function skinning is not supported yet; the first matrix is used");
-    std::memcpy(c.composite, g_k.composite, sizeof(c.composite));
-    std::memcpy(c.model_view, g_k.model_view[0], sizeof(c.model_view));
-    std::memcpy(c.inverse_model_view, g_k.inverse_model_view[0], sizeof(c.inverse_model_view));
-    std::memcpy(c.texture_matrix, g_k.texture_matrix, sizeof(c.texture_matrix));
-    std::memcpy(c.texgen_plane, g_k.texgen_plane, sizeof(c.texgen_plane));
+    // The blocks transform_generation covers (matrices, texgen, lights: 2.4 KB), copied only when it moved: the same
+    // values are in `c` already, and the renderer queues only the per-draw parts then.
+    static uint32_t filled_generation = 0;
+    if (g_k.transform_generation != filled_generation) {
+        filled_generation = g_k.transform_generation;
+        std::memcpy(c.composite, g_k.composite, sizeof(c.composite));
+        std::memcpy(c.model_view, g_k.model_view[0], sizeof(c.model_view));
+        std::memcpy(c.inverse_model_view, g_k.inverse_model_view[0], sizeof(c.inverse_model_view));
+        std::memcpy(c.texture_matrix, g_k.texture_matrix, sizeof(c.texture_matrix));
+        std::memcpy(c.texgen_plane, g_k.texgen_plane, sizeof(c.texgen_plane));
+        for (int stage = 0; stage < 4; ++stage) {
+            for (int i = 0; i < 4; ++i) {
+                const uint32_t mode = g_k.texgen[stage][i];
+                c.texgen_mode[stage][i] = mode == kTexgenEyeLinear ? 1 : mode == kTexgenObjectLinear ? 2 : 0;
+                if (mode != kTexgenDisable && !c.texgen_mode[stage][i]) {
+                    log_once(0x2100 + mode, "fixed-function texgen mode not supported yet");
+                }
+            }
+        }
+        std::memcpy(c.light, g_k.light, sizeof(c.light));
+    }
     c.texture_matrix_mask = 0;
     for (int stage = 0; stage < 4; ++stage) {
         if (g_k.texture_matrix_enable[stage]) c.texture_matrix_mask |= 1u << stage;
-        for (int i = 0; i < 4; ++i) {
-            const uint32_t mode = g_k.texgen[stage][i];
-            c.texgen_mode[stage][i] = mode == kTexgenEyeLinear ? 1 : mode == kTexgenObjectLinear ? 2 : 0;
-            if (mode != kTexgenDisable && !c.texgen_mode[stage][i]) {
-                log_once(0x2100 + mode, "fixed-function texgen mode not supported yet");
-            }
-        }
     }
-    std::memcpy(c.light, g_k.light, sizeof(c.light));
     std::memcpy(c.viewport_offset, g_k.viewport_offset, 16);
     std::memcpy(c.eye_position, g_k.eye_position, 16);
     std::memcpy(c.scene_ambient, g_k.scene_ambient, 12);
@@ -818,7 +834,8 @@ bool draw_fixed_function_on_gpu(const SurfaceState& target, uint32_t count, cons
     renderer_note_vertex_work(elapsed, count);
     debug_vertex_work(2, elapsed, count);
     prepare_draw_state();
-    renderer_draw_fixed_function(target, g_k.draw, c, data.data(), static_cast<uint32_t>(data.size()), order);
+    renderer_draw_fixed_function(target, g_k.draw, c, data, order,
+                                 g_k.transform_generation);
     return true;
 }
 
@@ -830,11 +847,15 @@ bool draw_program_on_gpu(const SurfaceState& target, uint32_t count, const Verte
     LARGE_INTEGER pack_start, pack_end;
     QueryPerformanceCounter(&pack_start);
     static ProgramConstants c;  // GPU thread only
-    static std::vector<uint8_t> data;
+    static VertexPieces data;
     static std::vector<uint32_t> order;
     if (!gather_vertex_data(count, source, ~0u, c.attribute_layout, c.attribute_default, data, order)) return false;
     static_assert(sizeof(c.constants) == sizeof(g_k.constants));
-    std::memcpy(c.constants, g_k.constants, sizeof(c.constants));
+    static uint32_t filled_generation = 0;  // as in draw_fixed_function_on_gpu: 3 KB copied only when they changed
+    if (g_k.transform_generation != filled_generation) {
+        filled_generation = g_k.transform_generation;
+        std::memcpy(c.constants, g_k.constants, sizeof(c.constants));
+    }
     std::memcpy(c.fog_params, g_k.fog_params, sizeof(g_k.fog_params));
     c.fog_enabled = g_k.fog ? 1 : 0;
     c.fog_mode = g_k.fog_mode;
@@ -844,7 +865,8 @@ bool draw_program_on_gpu(const SurfaceState& target, uint32_t count, const Verte
     renderer_note_vertex_work(elapsed, count);
     debug_vertex_work(3, elapsed, count);
     prepare_draw_state();
-    renderer_draw_program(target, g_k.draw, program.key(), c, data.data(), static_cast<uint32_t>(data.size()), order);
+    renderer_draw_program(target, g_k.draw, program.key(), c, data, order,
+                          g_k.transform_generation);
     return true;
 }
 
@@ -1365,6 +1387,7 @@ bool kelvin_method(uint32_t method, uint32_t argument) {
         case kConstant: {
             const uint32_t slot = (method - 0x0B80) / 4;
             if (g_k.constant_load < kVshConstants) g_k.constants[g_k.constant_load][slot % 4] = as_float(argument);
+            ++g_k.transform_generation;
             if (slot % 4 == 3) ++g_k.constant_load;
             return true;
         }
@@ -1388,6 +1411,7 @@ bool kelvin_method(uint32_t method, uint32_t argument) {
         // Fixed-function transform state.
         case kModelView:
             g_k.model_view[(method - 0x0480) / 0x40][((method - 0x0480) % 0x40) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         // The fixed-function state lives in the same constant memory the vertex programs read (NV_IGRAPH_XF_XFCTX_*):
         // D3D's vertex shaders end with a screen transform that uses the viewport scale and offset as c[-38], c[-37].
@@ -1395,27 +1419,33 @@ bool kelvin_method(uint32_t method, uint32_t argument) {
             const uint32_t i = (method - 0x0680) / 4;
             g_k.composite[i] = as_float(argument);
             g_k.constants[kXfComposite + i / 4][i % 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         }
         case kTextureMatrix:
             g_k.texture_matrix[(method - 0x06C0) / 0x40][((method - 0x06C0) % 0x40) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         case kTextureMatrixEnable: g_k.texture_matrix_enable[(method - 0x0420) / 4] = argument != 0; return true;
         case kTexgen:
             g_k.texgen[(method - 0x03C0) / 0x10][((method - 0x03C0) % 0x10) / 4] = argument;
+            ++g_k.transform_generation;
             return true;
         case kTexgenPlane: {
             const uint32_t offset = method - 0x0840;
             g_k.texgen_plane[offset / 0x40][(offset % 0x40) / 0x10][(offset % 0x10) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         }
         case kViewportOffset:
             g_k.viewport_offset[(method - 0x0A20) / 4] = as_float(argument);
             g_k.constants[kXfViewportOffset][(method - 0x0A20) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         case kViewportScale:
             g_k.viewport_scale[(method - 0x0AF0) / 4] = as_float(argument);
             g_k.constants[kXfViewportScale][(method - 0x0AF0) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         case kFogPlane: g_k.fog_plane[(method - 0x09D0) / 4] = as_float(argument); return true;
         case kFogParams: g_k.fog_params[(method - 0x09C0) / 4] = as_float(argument); return true;
@@ -1423,9 +1453,11 @@ bool kelvin_method(uint32_t method, uint32_t argument) {
         // Lighting state.
         case kInverseModelView:
             g_k.inverse_model_view[(method - 0x0580) / 0x40][((method - 0x0580) % 0x40) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         case kLight:
             g_k.light[(method - 0x1000) / 0x80][((method - 0x1000) % 0x80) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
         case kIgnored: return true;
         case kSpecularParams: g_k.specular_params[(method - 0x09E0) / 4] = as_float(argument); return true;
@@ -1434,6 +1466,7 @@ bool kelvin_method(uint32_t method, uint32_t argument) {
         case kEyePosition:
             g_k.eye_position[(method - 0x0A50) / 4] = as_float(argument);
             g_k.constants[kXfEyePosition][(method - 0x0A50) / 4] = as_float(argument);
+            ++g_k.transform_generation;
             return true;
 
         case kAlphaInput: p.alpha_input[(method - 0x0260) / 4] = argument; return true;

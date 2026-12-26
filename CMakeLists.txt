@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(sm2port VERSION 0.2.3 LANGUAGES C CXX)
+project(sm2port VERSION 0.2.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,6 +70,7 @@ if(WIN32)
         src/pc/launcher_web.cpp
         src/pc/nv2a.cpp
         src/pc/other_saves.cpp
+        src/pc/hero_skins.cpp
         src/pc/nv2a_kelvin.cpp
         src/pc/renderer_game.cpp
         src/pc/runtime.cpp
@@ -118,10 +119,16 @@ if(WIN32)
             add_test(NAME ${name} COMMAND ${name})
         endfunction()
         sm2_test(test_point_quads)
+        sm2_test(test_audio_limiter)
+        sm2_test(test_audio_3d)
+        sm2_test(test_software_method)
         sm2_test(test_mouse_stick)
+        sm2_test(test_menu_combo)
         sm2_test(test_game_disc src/pc/game_disc.cpp)
         sm2_test(test_settings src/pc/settings.cpp ${XPORT_DIR}/src/pc/log.cpp)
         sm2_test(test_other_saves src/pc/other_saves.cpp)
+        sm2_test(test_hero_skins src/pc/hero_skins.cpp)
+        sm2_test(test_title_logo)
         xport_add_tests(sm2port SM2PORT SM2_)
         target_link_libraries(test_game_disc PRIVATE bcrypt comdlg32 shell32 user32)
         add_test(NAME disc_real COMMAND test_game_disc real)

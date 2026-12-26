@@ -77,9 +77,9 @@ build\pc-x86\Debug\sm2.exe "percorso\del\gioco.iso"
 Con un'ISO come argomento il launcher viene saltato (anche con `SM2_SKIP_LAUNCHER=1`). Senza argomenti si apre il launcher, che usa l'ISO ricordata in `sm2port.ini`, o la prima `.iso` accanto a `sm2.exe` o nella cartella corrente, o la fa scegliere.
 
 I dati dell'utente stanno in `Documents\sm2port` (`paths.cpp`; fino alla 0.1.1 in `%LOCALAPPDATA%\sm2port`, dove restano in uso finché il launcher non li sposta, su richiesta, con `SM2_MOVE_OLD_DATA`): l'hard disk dell'Xbox (salvataggi in `UDATA`,
-dati del titolo in `TDATA`, cache `Z:`) è la cartella `xbox_hdd`, i log sono in `logs` (`sm2port.log` e i due avvii prima, `sm2port.1.log` e `.2.log`, più
+dati del titolo in `TDATA`, cache `Z:`) è la cartella `xbox_hdd`, le copie dei salvataggi (`other_saves.h`) sono in `saves_backup`, i log sono in `logs` (`sm2port.log` e i due avvii prima, `sm2port.1.log` e `.2.log`, più
 il minidump e lo zip di un crash), una cartella `mods` facoltativa sostituisce file del disco con lo stesso percorso, e lì
-stanno anche `sm2port.ini` e `shader_cache`. Se accanto a `sm2.exe` c'è un file `portable.txt` o un `sm2port.ini`,
+stanno anche `sm2port.ini`, `shader_cache` e `skins` (le skin del giocatore, `hero_skins.h`; il modello è `skin_template`). Se accanto a `sm2.exe` c'è un file `portable.txt` o un `sm2port.ini`,
 tutto resta invece accanto a `sm2.exe` (modalità portatile): è il caso delle build in `build\pc-x86\<config>`.
 
 Controlli: i controller (Xbox, PlayStation, Switch e la maggior parte degli altri, tramite SDL3) sono le porte 1-4; Bianco e Nero diventano LB e RB. Senza
@@ -109,8 +109,9 @@ risoluzione interna (antialiasing), filtro anisotropico, effetti moderni (nitide
 saturazione, contrasto, vignettatura, ombreggiatura ambientale e suo raggio). Le voci nuove mancanti in un file già
 esistente valgono col loro valore predefinito.
 
-Con `widescreen` il gioco crede di essere collegato a un televisore panoramico e usa la sua modalità 16:9: più
-campo visivo ai lati, niente bande nere né immagine stirata. Con `gpu_vertices` i vertex program del gioco vengono
+Con `widescreen` il gioco crede di essere collegato a un televisore panoramico e usa la sua modalità 16:9: niente
+bande nere né immagine stirata. Quella modalità tiene la larghezza del 4:3 e taglia sopra e sotto; con `wide_view`
+(acceso) la vista tiene invece l'altezza del 4:3 e si allarga ai lati (`hle_patches.cpp`). Con `gpu_vertices` i vertex program del gioco vengono
 tradotti in shader: la prima volta si compilano in sottofondo (intanto li esegue il processore) e restano salvati
 nella cartella `shader_cache`, nella cartella dei dati.
 
@@ -150,6 +151,7 @@ Variabili d'ambiente:
 | `SM2_INPUT_SCRIPT=<s>:<pulsante>,<da>-<a>:<pulsante>,...` | preme (0,2 s) o tiene premuti pulsanti del controller 1 a quei secondi dall'avvio, per i test (`start back a b x y black white up down left right lt rt`, `ls` e `rs` per il clic delle levette, `sl`/`sr` per sterzare). Con `@<file>[#n]+<s>[~<durata>]:<pulsante>` il tempo conta da quando il gioco apre un file con quel nome (per esempio `@bg_main+5:down`). Con il prefisso `p2`...`p4` (`p2start`, `p2rt`) i pulsanti vanno ai controller 2-4, che compaiono collegati anche senza un controller vero; con un controller vero sulla porta 1 le pressioni si sommano alle sue |
 | `SM2_DUMP_BUFFER=<byte>` | salva i dati grezzi dei buffer audio di quella dimensione in `buffer-<byte>-<indirizzo>.bin` (cartella di lavoro) |
 | `SM2_TRACE_SAVES=1` | nel log, tutti i file del disco (dimensione e hash del primo MB) e cosa il gioco chiede ai file system con la risposta e l'indirizzo che chiede (`saves: from ...`, fino a 3000 righe) |
+| `SM2_TRACE_PACKS=1` | nel log, ogni pacchetto di `AMALGA_XB.PAK` che il gioco legge (`pak: PETER_PARKER (…)`): serve per il costume dell'eroe (`hero_skin`) |
 | `SM2_TRACE_WAITS=1` | registra le attese del kernel che durano più di 5 s, con gli ultimi eventi segnalati |
 | `SM2_AUDIO_DUMP=<s>` | i primi `s` secondi dell'audio in uscita in `audio.wav` (cartella di lavoro) |
 | `SM2_AUDIO_VOICES=1` | ogni 10 s, l'elenco delle voci audio attive con formato, volume, tono, regioni, età e uscite |

@@ -2,10 +2,9 @@
 
 #include <d3d11.h>
 #include <d3dcompiler.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
 #include <shellapi.h>
 #include <wincodec.h>
-#include <winhttp.h>
 #include <wrl/client.h>
 #include <xinput.h>
 
@@ -39,6 +38,7 @@
 #include "pc/crash_report.h"
 #include "pc/game_pause.h"
 #include "pc/gamepad.h"
+#include "pc/hero_skins.h"
 #include "pc/input_hle.h"
 #include "pc/keyboard_bindings.h"
 #include "pc/launcher_music.h"
@@ -51,6 +51,7 @@
 #include "pc/restart_codes.h"
 #include "pc/settings.h"
 #include "pc/update_check.h"
+#include "pc/update_install.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 
@@ -81,9 +82,9 @@ struct Texts {
     const char *about_lead, *checking, *up_to_date, *update_found, *update_sub, *open, *logs, *logs_sub, *report, *report_sub, *update_to,
         *legal,
         *credits;
-    const char *update_now, *update_install_sub;
-    const char *update_title, *update_lead, *update_big, *update_install_note, *update_page, *update_portable_note,
-        *update_later;
+    const char *update_now, *update_install_sub, *update_browser_sub, *downloading, *update_failed;
+    const char *update_title, *update_lead, *update_big, *update_install, *update_install_note, *update_browser_note,
+        *update_page, *update_portable_note, *update_later, *update_progress, *update_ready, *update_install_small;
     const char *welcome, *welcome_lead, *next, *quality_title, *quality_lead;
     const char *bar_disc, *bar_disc_ok, *bar_disc_none, *bar_pad, *bar_pad_on, *bar_pad_off, *bar_version, *select, *back;
     const char *resume, *back_to_game, *paused, *paused_lead, *exit_game, *exit_lead, *exit_now, *next_start, *menu_key;
@@ -97,18 +98,21 @@ struct Texts {
     const char *move_title, *move_lead, *move_now, *move_later;
     const char *time_of_day, *time_of_day_sub, *time_game, *dawn, *day, *sunset, *night;
     const char *hud_aspect, *hud_aspect_sub, *field_of_view, *field_of_view_sub,
-        *letterbox, *letterbox_sub, *hide_hud_key;
+        *letterbox, *letterbox_sub, *motion_blur, *motion_blur_sub, *hide_hud_key;
     const char *keyboard_keys, *pc_keys, *pad_tab, *group_move, *group_camera, *group_actions, *group_menu,
         *pad_lead, *press_pad, *reset_pad;
     const char *back_to_launcher, *back_to_launcher_sub, *back_to_launcher_button, *menu_launcher;
     const char *saves_title, *saves_lead, *saves_backup_note, *saves_there, *saves_here, *saves_use, *saves_keep, *saves_failed;
+    const char *saves_copy, *saves_copy_button, *saves_copied, *saves_restore, *saves_restore_sub, *saves_choose, *saves_restored;
     const char *support, *support_sub;
     const char *mouse_look, *mouse_look_sub, *mouse_speed, *mouse_speed_sub, *mouse_invert, *mouse_invert_sub;
+    const char *camera_back, *camera_back_sub, *camera_back_now, *camera_back_after, *camera_back_never;
     const char *vsync, *vsync_sub;
     const char *upscaling, *upscaling_sub, *upscaling_checking, *upscaling_missing, *profile, *profile_sub, *profile_dlaa,
         *profile_quality, *profile_balanced, *profile_performance;
     const char *rumble, *rumble_sub;
     const char *gamma, *gamma_sub, *brightness, *brightness_sub;
+    const char *auto_config, *auto_apply, *auto_done, *sharp_short, *fps_screen, *supersampling, *your_pc;
 };
 
 const Texts kEnglish = {
@@ -124,7 +128,7 @@ const Texts kEnglish = {
     "Quality", "Sets filtering and effects together", "Original", "Balanced", "High", "Custom",
     "Internal resolution", "Smoother edges, more graphics card work",
     "Anisotropic filtering", "Vertices on the graphics card", "Faster; off only for troubleshooting",
-    "Modern effects", "Bloom, sharpening, colour and shading (F10 while playing)", "On", "Off",
+    "Modern effects", "Bloom, sharpening and colour (F10 while playing)", "On", "Off",
     "Sharpening", "Light glow", "Glow threshold", "Saturation", "Contrast", "Vignette", "Ambient occlusion",
     "Occlusion size",
     "Restore defaults", "A controller is recommended. Choose the keyboard keys, or move the controller's buttons around.", "Key? Esc cancels",
@@ -136,10 +140,14 @@ const Texts kEnglish = {
     "The form on GitHub, already filled in, and the log to attach", "Update to %s",
     "Spider-Man is a trademark of Marvel; the game belongs to Activision. This project is not affiliated with them.",
     "Licences, credits and how to contribute: on GitHub",
-    "Update", "Your browser downloads the installer; open it to update",
-    "NEW VERSION", "sm2port %s is out. What is new:", "UPDATE",
+    "Update", "Downloads and checks the installer; then you start it with one click",
+    "Your browser downloads the installer; open it to update", "Downloading the update...",
+    "The update could not be downloaded or checked",
+    "NEW VERSION", "sm2port %s is out. What is new:", "UPDATE", "INSTALL",
+    "The launcher closes and the installer opens. Your saves and settings stay.",
     "Your browser downloads the installer: open it and it replaces this version. Your saves and settings stay.",
-    "OPEN THE PAGE", "This copy is portable: download the new version from the release page.", "Later",
+    "OPEN THE PAGE", "This copy is portable: download the new version from the release page.",
+    "Later", "%.1f of %.1f MB", "Update ready", "Install",
     "WELCOME", "You need your own copy: a disc image (ISO) of the Xbox Spider-Man 2 (Italy, Europe in French, German or Spanish, or World).",
     "NEXT", "QUALITY", "You can change it any time in the settings.",
     "Disc", "Xbox", "none", "Controller", "connected", "not connected", "Version", "Select", "Back",
@@ -149,7 +157,7 @@ const Texts kEnglish = {
     "Opens the menu when you switch windows", "Resume", "Tabs", "Play",
     "D-pad \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Controller: move, select, back, tabs, play", "Pages", "Move", "D-pad",
     "Move \xC2\xB7 right: into the page",
-    "Effects style", "Original: the picture as on the Xbox. Enhanced: glow, sharpening, colour and shading", "Enhanced", "Original",
+    "Effects style", "Original: the picture as on the Xbox. Enhanced: glow, sharpening and colour", "Enhanced", "Original",
     "Custom",
     "Restart needed", "For the changes that apply at start; unsaved progress is lost", "Restart now",
     "Sharp HUD pictures", "Icons and letters of the HUD enlarged with clean edges",
@@ -163,6 +171,7 @@ const Texts kEnglish = {
     "Round HUD in 16:9", "The health ring keeps its shape instead of stretching", "Field of view",
     "100% is the game's own; more shows more around Spider-Man",
     "Black bars in cutscenes", "Those of the scenes made with the game's engine; the films keep theirs",
+    "Motion blur", "The game's blur over the whole picture in fast moves and attacks",
     "HUD hidden and shown again (photos)",
     "Keyboard", "PC keys", "Controller", "MOVEMENT", "CAMERA", "ACTIONS", "MENU AND D-PAD",
     "Each button of the game comes from the button of your controller shown on the right: choose it to change it.",
@@ -173,9 +182,11 @@ const Texts kEnglish = {
     "Saves found", "Your saves from before are in another folder, and the game does not see them from here. Copy them here to go on from where you were; the other folder stays as it is.",
     "The saves already here are kept in the saves_backup folder.", "Last played there", "Last played here",
     "Copy my saves", "Go on without them", "They could not be copied: close what uses them and try again.",
+    "Back up your saves", "Back up", "Backup %s made", "Restore a backup", "The current ones become a backup", "Choose", "Backup %s restored",
     "Support the project", "Free, and always will be. A thank-you keeps it going.",
     "Mouse look", "The mouse moves the camera", "Mouse speed", "How fast the camera turns with the mouse",
     "Invert up and down", "Moving the mouse up looks down",
+    "Camera goes back", "Behind Spider-Man by itself, after the mouse stops", "At once", "After %g s", "Never",
     "VSync", "On: the picture never tears, but a slow PC may skip frames",
     "Upscaling", "NVIDIA DLSS: the game drawn smaller and made sharp at your screen's size", "Checking whether this graphics card has DLSS...",
     "DLSS needs an NVIDIA RTX graphics card and its driver", "Profile", "Drawn at %dp, brought to %dp", "Native (DLAA)", "Quality",
@@ -183,6 +194,8 @@ const Texts kEnglish = {
     "Controller rumble", "How strongly the controllers rumble: 100% is the game's own, 0 turns it off",
     "Gamma", "The 3D scene only, with the modern effects on or off: more is lighter", "Brightness",
     "The 3D scene only: more lifts the dark parts, less darkens it",
+    "Automatic setup", "Apply", "Set for this PC: %s", "sharp textures", "Your screen runs at %d Hz: %d recommended",
+    "supersampling", "Your PC",
 };
 
 const Texts kItalian = {
@@ -199,7 +212,7 @@ const Texts kItalian = {
     "Qualit\xC3\xA0", "Imposta insieme filtri ed effetti", "Originale", "Bilanciata", "Alta",
     "Personalizzata", "Risoluzione interna", "Bordi pi\xC3\xB9 lisci, pi\xC3\xB9 lavoro per la scheda video",
     "Filtro anisotropico", "Vertici sulla scheda video", "Pi\xC3\xB9 veloce; da spegnere solo in caso di problemi",
-    "Effetti moderni", "Bagliore, nitidezza, colori e ombreggiatura (F10 durante il gioco)", "S\xC3\xAC", "No",
+    "Effetti moderni", "Bagliore, nitidezza e colori (F10 durante il gioco)", "S\xC3\xAC", "No",
     "Nitidezza", "Bagliore delle luci", "Soglia del bagliore", "Saturazione", "Contrasto", "Vignettatura",
     "Ombreggiatura ambientale", "Ampiezza dell'ombreggiatura",
     "Valori predefiniti", "Consigliato: un controller. Qui scegli i tasti della tastiera o sposti i tasti del controller.",
@@ -213,11 +226,14 @@ const Texts kItalian = {
     "Il modulo su GitHub, già compilato, e il log da allegare", "Aggiorna alla %s",
     "Spider-Man \xC3\xA8 un marchio Marvel; il gioco appartiene ad Activision. Progetto non affiliato.",
     "Licenze, crediti e come contribuire: su GitHub",
-    "Aggiorna", "Il browser scarica l'installer: aprilo per aggiornare",
-    "NUOVA VERSIONE", "\xC3\x88 uscito sm2port %s. Le novit\xC3\xA0:", "AGGIORNA",
+    "Aggiorna", "Scarica e verifica l'installer, poi lo avvii con un clic",
+    "Il browser scarica l'installer: aprilo per aggiornare", "Scarico l'aggiornamento...",
+    "Non \xC3\xA8 stato possibile scaricare o verificare l'aggiornamento",
+    "NUOVA VERSIONE", "\xC3\x88 uscito sm2port %s. Le novit\xC3\xA0:", "AGGIORNA", "INSTALLA",
+    "Il launcher si chiude e si apre l'installer. Salvataggi e impostazioni restano.",
     "Il browser scarica l'installer: aprilo e sostituisce questa versione. Salvataggi e impostazioni restano.",
     "APRI LA PAGINA", "Questa copia \xC3\xA8 portatile: scarica la nuova versione dalla pagina della release.",
-    "Pi\xC3\xB9 tardi",
+    "Pi\xC3\xB9 tardi", "%.1f di %.1f MB", "Aggiornamento pronto", "Installa",
     "BENVENUTO",
     "Per giocare serve la tua copia: l'immagine ISO del disco Xbox di Spider-Man 2 (Italia, Europa in francese, tedesco o spagnolo, oppure World).",
     "AVANTI", "QUALIT\xC3\x80", "Potrai cambiarla quando vuoi nelle impostazioni.",
@@ -229,7 +245,7 @@ const Texts kItalian = {
     "Apre il menu se cambi finestra", "Riprendi", "Schede", "Gioca",
     "Croce \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Controller: muoversi, scegliere, tornare, schede, gioca", "Pagine", "Muovi",
     "Croce", "Muovi \xC2\xB7 destra: nella pagina",
-    "Stile degli effetti", "Originale: l'immagine come sull'Xbox. Migliorato: bagliore, nitidezza, colore e ombreggiatura",
+    "Stile degli effetti", "Originale: l'immagine come sull'Xbox. Migliorato: bagliore, nitidezza e colore",
     "Migliorato", "Originale", "Personalizzato",
     "Riavvio necessario", "Per le modifiche che valgono all'avvio; i progressi non salvati si perdono", "Riavvia ora",
     "Immagini dell'HUD nitide", "Icone e lettere dell'HUD ingrandite con bordi puliti",
@@ -242,7 +258,8 @@ const Texts kItalian = {
     "Ora del giorno", "Il cielo resta all'ora scelta; Gioco lascia il suo orologio", "Gioco", "Alba", "Giorno", "Tramonto", "Notte",
     "HUD tondo in 16:9", "L'anello della vita resta tondo invece di allargarsi", "Campo visivo",
     "100% \xC3\xA8 quello del gioco; di pi\xC3\xB9 mostra pi\xC3\xB9 cose attorno a Spider-Man",
-    "Bande nere nelle scene", "Quelle delle scene fatte col motore del gioco; i filmati tengono le loro", "Nasconde e rimostra l'HUD (foto)",
+    "Bande nere nelle scene", "Quelle delle scene fatte col motore del gioco; i filmati tengono le loro",
+    "Sfocatura di movimento", "Quella del gioco su tutta l'immagine nei movimenti veloci e negli attacchi", "Nasconde e rimostra l'HUD (foto)",
     "Tastiera", "Tasti del PC", "Controller", "MOVIMENTO", "TELECAMERA", "AZIONI", "MENU E CROCE",
     "Ogni tasto del gioco viene dal tasto del tuo controller mostrato a destra: sceglilo per cambiarlo.",
     "Premi un tasto \xC2\xB7 Esc annulla", "Tasti predefiniti",
@@ -252,10 +269,12 @@ const Texts kItalian = {
     "Salvataggi trovati", "I tuoi salvataggi di prima sono in un'altra cartella, e da qui il gioco non li vede. Copiali qui per continuare da dove eri; l'altra cartella resta com'\xC3\xA8.",
     "I salvataggi gi\xC3\xA0 presenti qui vengono conservati nella cartella saves_backup.", "Ultima partita l\xC3\xAC", "Ultima partita qui",
     "Copia i miei salvataggi", "Continua senza", "Non \xC3\xA8 stato possibile copiarli: chiudi ci\xC3\xB2 che li usa e riprova.",
+    "Copia dei salvataggi", "Copia", "Copia %s fatta", "Ripristina una copia", "Quelli attuali diventano una copia", "Scegli", "Copia %s ripristinata",
     "Sostieni il progetto", "Gratis, e lo rester\xC3\xA0. Un grazie lo fa andare avanti.",
     "Visuale col mouse", "Il mouse muove la telecamera", "Velocit\xC3\xA0 del mouse",
     "Quanto in fretta gira la telecamera col mouse",
     "Inverti su e gi\xC3\xB9", "Muovendo il mouse in su la telecamera guarda in gi\xC3\xB9",
+    "La telecamera torna indietro", "Da sola dietro Spider-Man, quando il mouse si ferma", "Subito", "Dopo %g s", "Mai",
     "VSync", "Acceso: l'immagine non si taglia mai, ma su un PC lento pu\xC3\xB2 saltare dei fotogrammi",
     "Upscaling", "NVIDIA DLSS: il gioco disegnato pi\xC3\xB9 piccolo e reso nitido alla grandezza dello schermo",
     "Controllo se questa scheda video ha DLSS...", "DLSS richiede una scheda video NVIDIA RTX e il suo driver", "Profilo",
@@ -263,6 +282,8 @@ const Texts kItalian = {
     "Vibrazione del controller", "Quanto vibrano i controller: 100% \xC3\xA8 quella del gioco, 0 la spegne",
     "Gamma", "Solo la scena 3D, con gli effetti moderni accesi o spenti: di pi\xC3\xB9 \xC3\xA8 pi\xC3\xB9 chiaro", "Luminosit\xC3\xA0",
     "Solo la scena 3D: di pi\xC3\xB9 schiarisce le parti scure, di meno scurisce",
+    "Configurazione automatica", "Applica", "Impostato per questo PC: %s", "texture nitide",
+    "Il tuo schermo va a %d Hz: consigliati %d", "supersampling", "Il tuo PC",
 };
 
 // Portuguese (Brazil). The game itself has no Portuguese: its own menus stay in English.
@@ -279,7 +300,7 @@ const Texts kPortuguese = {
     "Qualidade", "Define filtros e efeitos de uma vez", "Original", "Equilibrada", "Alta", "Personalizada",
     "Resolução interna", "Bordas mais suaves, mais trabalho para a placa de vídeo",
     "Filtro anisotrópico", "Vértices na placa de vídeo", "Mais rápido; desligue só para resolver problemas",
-    "Efeitos modernos", "Brilho, nitidez, cor e sombreamento (F10 durante o jogo)", "Sim", "Não",
+    "Efeitos modernos", "Brilho, nitidez e cor (F10 durante o jogo)", "Sim", "Não",
     "Nitidez", "Brilho das luzes", "Limite do brilho", "Saturação", "Contraste", "Vinheta", "Oclusão de ambiente",
     "Tamanho da oclusão",
     "Restaurar padrões", "Um controle é recomendado. Escolha as teclas do teclado ou troque os botões do controle de lugar.", "Tecla? Esc cancela",
@@ -291,10 +312,14 @@ const Texts kPortuguese = {
     "O formulário no GitHub, já preenchido, e o log para anexar", "Atualizar para %s",
     "Spider-Man é uma marca da Marvel; o jogo pertence à Activision. Este projeto não tem ligação com elas.",
     "Licenças, créditos e como contribuir: no GitHub",
-    "Atualizar", "O navegador baixa o instalador: abra-o para atualizar",
-    "NOVA VERSÃO", "Saiu o sm2port %s. As novidades:", "ATUALIZAR",
+    "Atualizar", "Baixa e verifica o instalador; depois você o inicia com um clique",
+    "O navegador baixa o instalador: abra-o para atualizar", "Baixando a atualização...",
+    "Não foi possível baixar ou verificar a atualização",
+    "NOVA VERSÃO", "Saiu o sm2port %s. As novidades:", "ATUALIZAR", "INSTALAR",
+    "O launcher fecha e o instalador abre. Seus saves e configurações ficam.",
     "O navegador baixa o instalador: abra-o e ele substitui esta versão. Seus saves e configurações ficam.",
-    "ABRIR A PÁGINA", "Esta cópia é portátil: baixe a nova versão na página da versão.", "Mais tarde",
+    "ABRIR A PÁGINA", "Esta cópia é portátil: baixe a nova versão na página da versão.",
+    "Mais tarde", "%.1f de %.1f MB", "Atualização pronta", "Instalar",
     "BEM-VINDO", "Você precisa da sua cópia: uma imagem de disco (ISO) do Spider-Man 2 de Xbox (Itália, Europa em francês, alemão ou espanhol, ou World).",
     "AVANÇAR", "QUALIDADE", "Você pode mudar quando quiser nas configurações.",
     "Disco", "Xbox", "nenhum", "Controle", "conectado", "não conectado", "Versão", "Selecionar", "Voltar",
@@ -304,7 +329,7 @@ const Texts kPortuguese = {
     "Abre o menu quando você troca de janela", "Continuar", "Abas", "Jogar",
     "Direcional \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Controle: mover, escolher, voltar, abas, jogar", "Páginas", "Mover", "Direcional",
     "Mover \xC2\xB7 direita: entrar na página",
-    "Estilo dos efeitos", "Original: a imagem como no Xbox. Melhorado: brilho, nitidez, cor e sombreamento", "Melhorado", "Original",
+    "Estilo dos efeitos", "Original: a imagem como no Xbox. Melhorado: brilho, nitidez e cor", "Melhorado", "Original",
     "Personalizado",
     "Reinício necessário", "Para as mudanças que valem no início; o progresso não salvo é perdido", "Reiniciar agora",
     "Imagens do HUD nítidas", "Ícones e letras do HUD ampliados com bordas limpas",
@@ -318,6 +343,7 @@ const Texts kPortuguese = {
     "HUD redondo em 16:9", "O anel da vida fica redondo em vez de esticar", "Campo de visão",
     "100% é o do próprio jogo; mais mostra mais coisas em volta do Homem-Aranha",
     "Faixas pretas nas cenas", "As das cenas feitas com o motor do jogo; os vídeos mantêm as suas",
+    "Desfoque de movimento", "O do jogo sobre toda a imagem nos movimentos rápidos e nos ataques",
     "Esconde e mostra de novo o HUD (fotos)",
     "Teclado", "Teclas do PC", "Controle", "MOVIMENTO", "CÂMERA", "AÇÕES", "MENU E DIRECIONAL",
     "Cada botão do jogo vem do botão do seu controle mostrado à direita: escolha-o para trocá-lo.",
@@ -328,10 +354,12 @@ const Texts kPortuguese = {
     "Saves encontrados", "Seus saves de antes estão em outra pasta, e daqui o jogo não os vê. Copie-os para cá para continuar de onde parou; a outra pasta fica como está.",
     "Os saves que já estão aqui ficam guardados na pasta saves_backup.", "Último jogo lá", "Último jogo aqui",
     "Copiar meus saves", "Continuar sem eles", "Não foi possível copiá-los: feche o que os usa e tente de novo.",
+    "Cópia dos saves", "Copiar", "Cópia %s feita", "Restaurar uma cópia", "Os atuais viram uma cópia", "Escolher", "Cópia %s restaurada",
     "Apoie o projeto", "Gratuito, e sempre será. Um obrigado o mantém vivo.",
     "C\xC3\xA2mera com o mouse", "O mouse move a c\xC3\xA2mera", "Velocidade do mouse",
     "Qu\xC3\xA3o r\xC3\xA1pido a c\xC3\xA2mera gira com o mouse",
     "Inverter cima e baixo", "Mover o mouse para cima olha para baixo",
+    "A c\xC3\xA2mera volta", "Sozinha para tr\xC3\xA1s do Spider-Man, quando o mouse para", "Na hora", "Ap\xC3\xB3s %g s", "Nunca",
     "VSync", "Ligado: a imagem nunca se corta, mas um PC lento pode pular quadros",
     "Upscaling", "NVIDIA DLSS: o jogo desenhado menor e deixado nítido no tamanho da sua tela",
     "Verificando se esta placa de vídeo tem DLSS...", "O DLSS precisa de uma placa de vídeo NVIDIA RTX e do seu driver", "Perfil",
@@ -339,6 +367,8 @@ const Texts kPortuguese = {
     "Vibração do controle", "O quanto os controles vibram: 100% é a do próprio jogo, 0 desliga",
     "Gama", "Só a cena 3D, com os efeitos modernos ligados ou desligados: mais é mais claro", "Brilho",
     "Só a cena 3D: mais clareia as partes escuras, menos escurece",
+    "Configuração automática", "Aplicar", "Ajustado para este PC: %s", "texturas nítidas",
+    "Sua tela vai a %d Hz: recomendado %d", "supersampling", "Seu PC",
 };
 
 const Texts kSpanish = {
@@ -354,7 +384,7 @@ const Texts kSpanish = {
     "Calidad", "Ajusta filtros y efectos a la vez", "Original", "Equilibrada", "Alta", "Personalizada",
     "Resolución interna", "Bordes más suaves, más trabajo para la tarjeta gráfica",
     "Filtro anisotrópico", "Vértices en la tarjeta gráfica", "Más rápido; apágalo solo para resolver problemas",
-    "Efectos modernos", "Resplandor, nitidez, color y sombreado (F10 mientras juegas)", "Sí", "No",
+    "Efectos modernos", "Resplandor, nitidez y color (F10 mientras juegas)", "Sí", "No",
     "Nitidez", "Resplandor de las luces", "Umbral del resplandor", "Saturación", "Contraste", "Viñeta", "Oclusión ambiental",
     "Tamaño de la oclusión",
     "Restaurar valores", "Se recomienda un mando. Elige las teclas del teclado o cambia de sitio los botones del mando.", "¿Tecla? Esc cancela",
@@ -366,10 +396,14 @@ const Texts kSpanish = {
     "El formulario en GitHub, ya rellenado, y el registro para adjuntar", "Actualizar a %s",
     "Spider-Man es una marca de Marvel; el juego pertenece a Activision. Este proyecto no está afiliado a ellas.",
     "Licencias, créditos y cómo contribuir: en GitHub",
-    "Actualizar", "El navegador descarga el instalador: ábrelo para actualizar",
-    "NUEVA VERSIÓN", "Ha salido sm2port %s. Las novedades:", "ACTUALIZAR",
+    "Actualizar", "Descarga y comprueba el instalador; luego lo inicias con un clic",
+    "El navegador descarga el instalador: ábrelo para actualizar", "Descargando la actualización...",
+    "No se pudo descargar o comprobar la actualización",
+    "NUEVA VERSIÓN", "Ha salido sm2port %s. Las novedades:", "ACTUALIZAR", "INSTALAR",
+    "El launcher se cierra y se abre el instalador. Tus partidas y ajustes se quedan.",
     "El navegador descarga el instalador: ábrelo y sustituye esta versión. Tus partidas y ajustes se quedan.",
-    "ABRIR LA PÁGINA", "Esta copia es portátil: descarga la nueva versión desde la página de la versión.", "Más tarde",
+    "ABRIR LA PÁGINA", "Esta copia es portátil: descarga la nueva versión desde la página de la versión.",
+    "Más tarde", "%.1f de %.1f MB", "Actualización lista", "Instalar",
     "BIENVENIDO", "Necesitas tu copia: una imagen de disco (ISO) de Spider-Man 2 de Xbox (Italia, Europa en francés, alemán o español, o World).",
     "SIGUIENTE", "CALIDAD", "Puedes cambiarla cuando quieras en los ajustes.",
     "Disco", "Xbox", "ninguno", "Mando", "conectado", "no conectado", "Versión", "Elegir", "Volver",
@@ -379,7 +413,7 @@ const Texts kSpanish = {
     "Abre el menú cuando cambias de ventana", "Continuar", "Pestañas", "Jugar",
     "Cruceta \xC2\xB7 A \xC2\xB7 B \xC2\xB7 LB RB \xC2\xB7 Start", "Mando: moverse, elegir, volver, pestañas, jugar", "Páginas", "Mover", "Cruceta",
     "Mover \xC2\xB7 derecha: entrar en la página",
-    "Estilo de los efectos", "Original: la imagen como en Xbox. Mejorado: resplandor, nitidez, color y sombreado", "Mejorado", "Original",
+    "Estilo de los efectos", "Original: la imagen como en Xbox. Mejorado: resplandor, nitidez y color", "Mejorado", "Original",
     "Personalizado",
     "Hace falta reiniciar", "Para los cambios que se aplican al empezar; se pierde el progreso no guardado", "Reiniciar ahora",
     "Imágenes del HUD nítidas", "Iconos y letras del HUD ampliados con bordes limpios",
@@ -393,6 +427,7 @@ const Texts kSpanish = {
     "HUD redondo en 16:9", "El anillo de la vida se queda redondo en vez de estirarse", "Campo de visión",
     "100% es el del propio juego; más muestra más cosas alrededor de Spider-Man",
     "Bandas negras en las escenas", "Las de las escenas hechas con el motor del juego; los vídeos mantienen las suyas",
+    "Desenfoque de movimiento", "El del juego sobre toda la imagen en los movimientos rápidos y los ataques",
     "Oculta y vuelve a mostrar el HUD (fotos)",
     "Teclado", "Teclas del PC", "Mando", "MOVIMIENTO", "CÁMARA", "ACCIONES", "MENÚ Y CRUCETA",
     "Cada botón del juego viene del botón de tu mando que se muestra a la derecha: elígelo para cambiarlo.",
@@ -403,10 +438,12 @@ const Texts kSpanish = {
     "Partidas encontradas", "Tus partidas de antes están en otra carpeta, y desde aquí el juego no las ve. Cópialas aquí para seguir donde lo dejaste; la otra carpeta se queda como está.",
     "Las partidas que ya están aquí se conservan en la carpeta saves_backup.", "Última partida allí", "Última partida aquí",
     "Copiar mis partidas", "Seguir sin ellas", "No se pudieron copiar: cierra lo que las usa y vuelve a intentarlo.",
+    "Copia de las partidas", "Copiar", "Copia %s hecha", "Restaurar una copia", "Las actuales pasan a ser una copia", "Elegir", "Copia %s restaurada",
     "Apoya el proyecto", "Gratis, y siempre lo será. Un gracias lo mantiene vivo.",
     "C\xC3\xA1mara con el rat\xC3\xB3n", "El rat\xC3\xB3n mueve la c\xC3\xA1mara", "Velocidad del rat\xC3\xB3n",
     "Lo r\xC3\xA1pido que gira la c\xC3\xA1mara con el rat\xC3\xB3n",
     "Invertir arriba y abajo", "Mover el rat\xC3\xB3n hacia arriba mira hacia abajo",
+    "La c\xC3\xA1mara vuelve", "Sola detr\xC3\xA1s de Spider-Man, cuando el rat\xC3\xB3n se para", "Enseguida", "Tras %g s", "Nunca",
     "VSync", "Activado: la imagen nunca se corta, pero un PC lento puede saltarse fotogramas",
     "Escalado", "NVIDIA DLSS: el juego dibujado más pequeño y nítido al tamaño de tu pantalla",
     "Comprobando si esta tarjeta gráfica tiene DLSS...", "DLSS necesita una tarjeta gráfica NVIDIA RTX y su controlador", "Perfil",
@@ -414,6 +451,8 @@ const Texts kSpanish = {
     "Vibración del mando", "Cuánto vibran los mandos: 100% es la del propio juego, 0 la apaga",
     "Gamma", "Solo la escena 3D, con los efectos modernos activados o no: más es más claro", "Brillo",
     "Solo la escena 3D: más aclara las partes oscuras, menos oscurece",
+    "Configuración automática", "Aplicar", "Ajustado para este PC: %s", "texturas nítidas",
+    "Tu pantalla va a %d Hz: se recomiendan %d", "supersampling", "Tu PC",
 };
 
 // The launcher's language: Windows', or SM2_LAUNCHER_LANGUAGE=en|it|pt|es for test screenshots.
@@ -454,7 +493,10 @@ ImU32 fade(ImU32 colour, float alpha = 1) {
     const float a = static_cast<float>((colour >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha * g_alpha, 0.0f, 1.0f);
     return (colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
 }
-ImU32 mix(ImU32 a, ImU32 b, float t) {
+// Never inlined: in mc3port's Launcher::tabs, the same as here, the release's compiler (MSVC 14.44, x86) kept t on a stack
+// aligned to 8 bytes and read it with an instruction that needs 16, so opening Settings crashed
+// (tools/check_stack_alignment.ps1 looks for it).
+__declspec(noinline) ImU32 mix(ImU32 a, ImU32 b, float t) {
     return ImGui::ColorConvertFloat4ToU32(ImLerp(ImGui::ColorConvertU32ToFloat4(a), ImGui::ColorConvertU32ToFloat4(b), t));
 }
 float ease_out(float t) {
@@ -464,7 +506,7 @@ float ease_out(float t) {
 
 // Everything scales with the window, designed on 1600x900: by its height, unless the logo, the menu and the page's
 // column (1230 design px side by side) need a smaller size to fit its width. Below 0.65 text would be too small to
-// read (very small windows crop).
+// read: the window is never smaller than that needs, 800x585 (nv2a.cpp, WM_GETMINMAXINFO).
 float launcher_scale(float width, float height) { return std::max(0.65f, std::min(width / 1230.0f, height / 900.0f)); }
 
 // Any of keys pressed this frame (with key repeat).
@@ -547,48 +589,14 @@ struct UpdateCheck {
     std::mutex mutex;
     int state = 0;  // 0 checking, 1 up to date, 2 newer found, 3 failed (shown as nothing)
     std::string version, url;
-    std::string setup_url;  // the release's installer, if it has one: the browser downloads it
+    std::string setup_url, sums_url;  // the release's installer and SHA256SUMS, if it has them
+    bool can_install = false;         // this program is signed: a downloaded installer can be compared with it
+    int download = 0;                 // 0 none, 1 downloading, 2 verified (the player installs it), 3 failed
+    uint64_t received = 0, size = 0;  // of the installer, while it downloads
+    std::atomic<bool> cancel{false};  // the launcher closes
+    std::filesystem::path setup_file;
     std::vector<std::string> points;  // what is new, from the release's notes
 };
-
-// A GET over HTTPS. WinHTTP follows redirects, which GitHub's release downloads need. The body only when the answer
-// is 200; *status is the answer, for the log.
-std::string https_get(const std::wstring& url, const wchar_t* headers, DWORD* status) {
-    std::string body;
-    *status = 0;
-    wchar_t host[256] = {}, path[2048] = {}, query[2048] = {};
-    URL_COMPONENTS parts = {sizeof(parts)};
-    parts.lpszHostName = host;
-    parts.dwHostNameLength = 256;
-    parts.lpszUrlPath = path;
-    parts.dwUrlPathLength = 2048;
-    parts.lpszExtraInfo = query;
-    parts.dwExtraInfoLength = 2048;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return body;
-    const std::wstring target = std::wstring(path) + query;
-    const std::string version = SM2PORT_VERSION;
-    const std::wstring agent = L"sm2port/" + std::wstring(version.begin(), version.end());
-    HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
-    HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
-    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", target.c_str(), nullptr, nullptr, nullptr,
-                                                        WINHTTP_FLAG_SECURE)
-                                   : nullptr;
-    DWORD size = sizeof(*status);
-    if (request && WinHttpSendRequest(request, headers ? headers : WINHTTP_NO_ADDITIONAL_HEADERS,
-                                      headers ? static_cast<DWORD>(-1) : 0, nullptr, 0, 0, 0) &&
-        WinHttpReceiveResponse(request, nullptr) &&
-        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, status, &size,
-                            nullptr) &&
-        *status == 200) {
-        char buffer[16384];
-        DWORD read = 0;
-        while (WinHttpReadData(request, buffer, sizeof(buffer), &read) && read) body.append(buffer, read);
-    }
-    if (request) WinHttpCloseHandle(request);
-    if (connection) WinHttpCloseHandle(connection);
-    if (session) WinHttpCloseHandle(session);
-    return body;
-}
 
 // SM2_UPDATE_TEST=<version>: test runs of the update notice, as an installed copy of that version.
 const char* update_test() {
@@ -597,21 +605,36 @@ const char* update_test() {
     return set ? version : nullptr;
 }
 
+std::filesystem::path program_file() {
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    return exe;
+}
+
+std::string update_get(const std::string& url, const wchar_t* headers, unsigned long* status,
+                       const std::function<bool(uint64_t, uint64_t)>& progress = nullptr) {
+    const std::string version = SM2PORT_VERSION;
+    const std::wstring agent = L"sm2port/" + std::wstring(version.begin(), version.end());
+    return https_get(std::wstring(url.begin(), url.end()), agent.c_str(), headers, status, progress);
+}
+
 void check_for_updates(UpdateCheck* check) {
-    wchar_t latest[160];
-    std::swprintf(latest, 160, L"https://api.github.com/repos/%hs/releases/latest", kRepository);
-    DWORD status = 0;
-    const std::string body = https_get(latest, L"Accept: application/vnd.github+json\r\n", &status);
+    const std::string latest = std::string("https://api.github.com/repos/") + kRepository + "/releases/latest";
+    unsigned long status = 0;
+    const std::string body = update_get(latest, L"Accept: application/vnd.github+json\r\n", &status);
     const std::string tag = json_text(body, "tag_name"), url = json_text(body, "html_url");
+    const bool newer = !tag.empty() &&
+                       version_numbers(tag) > version_numbers(update_test() ? update_test() : SM2PORT_VERSION);
+    const bool can_install = newer && (update_test() || !file_publisher(program_file()).empty());
     std::lock_guard<std::mutex> lock(check->mutex);
     if (tag.empty()) {
         check->state = 3;
         log_line("launcher: update check: no answer (HTTP %lu)", status);
         return;
     }
-    const bool newer = version_numbers(tag) > version_numbers(update_test() ? update_test() : SM2PORT_VERSION);
     check->state = newer ? 2 : 1;
     check->version = tag;
+    check->can_install = can_install;
     check->url = release_link(url, kRepository, "tag/") ? url : std::string("https://github.com/") + kRepository + "/releases";
     const std::string marker = "\"browser_download_url\":\"";
     for (size_t at = body.find(marker); at != std::string::npos; at = body.find(marker, at + 1)) {
@@ -619,9 +642,47 @@ void check_for_updates(UpdateCheck* check) {
         const std::string asset = body.substr(start, end - start);
         if (!release_link(asset, kRepository, "download/")) continue;
         if (asset.size() > 10 && asset.compare(asset.size() - 10, 10, "-setup.exe") == 0) check->setup_url = asset;
+        if (asset.size() > 10 && asset.compare(asset.size() - 10, 10, "SHA256SUMS") == 0) check->sums_url = asset;
     }
     check->points = release_points(json_text(body, "body"), 6);
     log_line("launcher: latest release %s (%s)", tag.c_str(), newer ? "newer" : "not newer");
+}
+
+// Downloads the release's SHA256SUMS and installer. Only an installer whose hash the list has and whose signature is
+// this program's publisher's is kept, in %TEMP%\sm2port-update, and the player starts it (install_update): sm2port
+// never runs it by itself.
+void download_update(UpdateCheck* check) {
+    std::string setup_url, sums_url;
+    {
+        std::lock_guard<std::mutex> lock(check->mutex);
+        setup_url = check->setup_url;
+        sums_url = check->sums_url;
+    }
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    const std::string name = setup_url.substr(setup_url.rfind('/') + 1);
+    unsigned long sums_status = 0, setup_status = 0;
+    const std::string sums = update_get(sums_url, nullptr, &sums_status);
+    const std::string installer =
+        sums.empty() ? std::string()
+                     : update_get(setup_url, nullptr, &setup_status, [check](uint64_t received, uint64_t size) {
+                           std::lock_guard<std::mutex> lock(check->mutex);
+                           check->received = received, check->size = size;
+                           return !check->cancel;
+                       });
+    const char* why = nullptr;
+    const std::filesystem::path setup = save_installer(
+        installer, sums, name, std::filesystem::path(temp) / "sm2port-update",
+        [](const std::filesystem::path& file) { return same_publisher(file, program_file()); }, &why);
+    if (why) {
+        log_line("launcher: update %s refused: %s (HTTP %lu for SHA256SUMS, %lu for the installer)", name.c_str(), why,
+                 sums_status, setup_status);
+    } else {
+        log_line("launcher: update %s downloaded and verified", name.c_str());
+    }
+    std::lock_guard<std::mutex> lock(check->mutex);
+    check->download = why ? 3 : 2;
+    check->setup_file = setup;
 }
 
 // --- the background: the disc's artwork, crossfading with a slow zoom, graded towards the game's menus ---
@@ -676,6 +737,71 @@ struct BackgroundConstants {
 
 // --- the launcher ---
 
+// What the launcher fits the settings to: the monitor its window is on and the graphics card the game draws with (the
+// high-performance one, as renderer_d3d11.cpp picks it).
+struct SystemInfo {
+    int width = 0, height = 0, hz = 0;
+    std::string gpu;
+    uint64_t video_memory = 0;  // the card's own memory; an integrated chip has little or none
+    bool dedicated = false;
+    uint64_t video_gigabytes() const { return (video_memory + (1ull << 29)) >> 30; }  // rounded: a 4 GB card has a little less
+};
+
+// The memory of a card of its own. DXGI's number is a SIZE_T: this 32-bit program reads 3 GB for every larger card. The
+// driver's own 64-bit number is in the registry; asking Direct3D for it would wake a sleeping laptop card (runtime.cpp).
+uint64_t card_memory(const DXGI_ADAPTER_DESC1& card) {
+    for (int i = 0; i < 64; ++i) {  // the display class's keys: 0000, 0001, ..., with gaps
+        wchar_t key[112], name[128] = {};
+        swprintf_s(key, L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\%04d", i);
+        DWORD size = sizeof(name);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"DriverDesc", RRF_RT_REG_SZ, nullptr, name, &size) != ERROR_SUCCESS ||
+            std::wcscmp(name, card.Description) != 0) {
+            continue;
+        }
+        uint64_t bytes = 0;
+        size = sizeof(bytes);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"HardwareInformation.qwMemorySize", RRF_RT_REG_QWORD | RRF_RT_REG_BINARY,
+                         nullptr, &bytes, &size) == ERROR_SUCCESS && bytes > card.DedicatedVideoMemory) {
+            return bytes;
+        }
+    }
+    return card.DedicatedVideoMemory;
+}
+
+SystemInfo detect_system(HWND window) {
+    SystemInfo pc;
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+            pc.width = static_cast<int>(mode.dmPelsWidth);
+            pc.height = static_cast<int>(mode.dmPelsHeight);
+            pc.hz = static_cast<int>(mode.dmDisplayFrequency);
+        }
+    }
+    ComPtr<IDXGIFactory6> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
+        SUCCEEDED(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)))) {
+        DXGI_ADAPTER_DESC1 desc{};
+        adapter->GetDesc1(&desc);
+        char name[128] = {};
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
+        pc.gpu = name;
+        pc.dedicated = desc.DedicatedVideoMemory >= (1ull << 30);
+        pc.video_memory = pc.dedicated ? card_memory(desc) : desc.DedicatedVideoMemory;
+    }
+    log_line("launcher: %s, %llu MB of its own; screen %dx%d at %d Hz", pc.gpu.c_str(),
+             static_cast<unsigned long long>(pc.video_memory >> 20), pc.width, pc.height, pc.hz);
+    return pc;
+}
+
+// Wider than 16:9 (21:9, 32:9), with room for a few pixels; and that shape's name.
+bool wider_than_16_9(const SystemInfo& pc) { return pc.height > 0 && pc.width * 9 > pc.height * 16 + pc.height / 2; }
+const char* wide_name(const SystemInfo& pc) { return pc.height > 0 && pc.width >= pc.height * 3 ? "32:9" : "21:9"; }
+
 class Launcher {
 public:
     Launcher(HWND window, const std::filesystem::path& exe_directory, bool in_game = false)
@@ -692,7 +818,7 @@ public:
     void set_disc_path(const std::filesystem::path& path) { disc_path_ = path; }
 
 private:
-    // In game, kPlay is the pause page and kQuit the page that exits the game.
+    // In game, kPlay is the pause page. kQuit is the page that asks before leaving, here and in game.
     enum class Page { kPlay, kSettings, kControls, kAbout, kLauncher, kQuit };
 
     bool start_graphics();
@@ -779,17 +905,26 @@ private:
     void steps(int current, int total);
 
     void page_play();
+    bool button_row(const char* heading, const char* detail, const char* label, const char* id);
+    std::string apply_auto();
+    void aspect_row(bool restart);
     void page_settings();
     void page_controls();
     void page_about();
     void update_row(bool always);
     void page_update();
+    bool self_update();
+    void start_update_download();
+    void install_update();
+    bool install_requested_ = false;  // Install pressed: started between frames (install_update)
     bool update_prompt_ = false, update_prompt_shown_ = false;  // the new version's notice, once per start
     Page update_prompt_page_ = Page::kPlay;                      // another page from the menu closes it
     void move_data_row();
     void page_move_data();
     void page_other_saves();
     void other_saves_done(const char* answer);
+    void read_saves();
+    void saves_rows();
     bool update_available();
     bool installed_copy();
     void page_wizard();
@@ -841,7 +976,7 @@ private:
 
     std::unique_ptr<LauncherMusic> music_;
     UpdateCheck updates_;
-    std::thread update_thread_;
+    std::thread update_thread_, download_thread_;
     std::thread dlss_thread_;  // upscale64 --check: whether DLSS runs here
     std::atomic<int> dlss_ready_{-1};  // -2 no helper beside the game (no rows), -1 still checking, 0 no, 1 yes
     decltype(&XInputGetState) xinput_get_state_ = nullptr;
@@ -861,10 +996,16 @@ private:
     bool hover_armed_ = false;
     int cancel_frame_ = -1;               // the frame a rebinding was cancelled on: B does nothing else then
     bool wizard_ = false;
+    SystemInfo system_;
+    std::string system_line_, auto_line_;  // what was found; what the Apply button set
     bool move_prompt_ = false;  // the page offering to move an earlier version's files, before all else
     // The page offering to copy the saves found in another folder (other_saves.h), before the game can start.
     std::optional<OtherSaves> other_saves_;
     bool other_saves_failed_ = false;
+    // The Game tab's rows on the saves: read at the start and after each copy, not every frame.
+    OtherSaves saves_here_;
+    std::vector<OtherSaves> saves_backups_;
+    std::string saves_line_, restore_line_;  // how the last backup and the last restore went
     bool questions_only_ = false;  // opened for that page alone: the game starts after the answer
     int wizard_step_ = 0;
     int rebinding_ = -1;
@@ -1020,6 +1161,8 @@ void Launcher::load_fonts() {
 void Launcher::stop_graphics() {
     music_.reset();  // fades out
     if (update_thread_.joinable()) update_thread_.join();
+    updates_.cancel = true;
+    if (download_thread_.joinable()) download_thread_.join();
     if (dlss_thread_.joinable()) dlss_thread_.join();
     {
         std::lock_guard<std::recursive_mutex> lock(g_ui_mutex);
@@ -1061,8 +1204,10 @@ void Launcher::resize_if_needed() {
     scale_ = launcher_scale(static_cast<float>(width), static_cast<float>(height));
 }
 
-// A background picture (a JPEG in the DLL's resources) as a texture, through Windows' image decoders.
-ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, const std::vector<char>& file) {
+}  // namespace
+
+std::vector<uint8_t> resource_picture(int id, const GUID& format, uint32_t& picture_width, uint32_t& picture_height) {
+    const std::vector<char> file = load_font_resource(id);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICStream> stream;
@@ -1075,13 +1220,23 @@ ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, const std
         FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(const_cast<char*>(file.data())), static_cast<DWORD>(file.size()))) ||
         FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
         FAILED(decoder->GetFrame(0, &frame)) || FAILED(factory->CreateFormatConverter(&converter)) ||
-        FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
-                                     WICBitmapPaletteTypeCustom)) ||
+        FAILED(converter->Initialize(frame.Get(), format, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) ||
         FAILED(converter->GetSize(&width, &height)) || !width || !height) {
-        return nullptr;
+        return {};
     }
     std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
-    if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data()))) return nullptr;
+    if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data()))) return {};
+    picture_width = width, picture_height = height;
+    return pixels;
+}
+
+namespace {
+
+// A picture in the DLL's resources (a background, the logo) as a texture.
+ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, int id) {
+    uint32_t width = 0, height = 0;
+    const std::vector<uint8_t> pixels = resource_picture(id, GUID_WICPixelFormat32bppRGBA, width, height);
+    if (pixels.empty()) return nullptr;
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
@@ -1098,11 +1253,12 @@ ComPtr<ID3D11ShaderResourceView> picture_texture(ID3D11Device* device, const std
     return view;
 }
 
-// Once, on the first frame outside the game (inside it the game is the background): the pictures, in random order.
+// The logo at the first frame; outside the game (inside it the game is the background) the pictures too, in random order.
 void Launcher::upload_art() {
+    if (!logo_) logo_ = picture_texture(device_.Get(), IDR_LOGO);
     if (!artwork_.empty() || in_game_) return;
     for (int id = IDR_LAUNCHER_BG_FIRST; id < IDR_LAUNCHER_BG_FIRST + IDR_LAUNCHER_BG_COUNT; ++id) {
-        if (ComPtr<ID3D11ShaderResourceView> view = picture_texture(device_.Get(), load_font_resource(id))) artwork_.push_back(view);
+        if (ComPtr<ID3D11ShaderResourceView> view = picture_texture(device_.Get(), id)) artwork_.push_back(view);
     }
     std::shuffle(artwork_.begin(), artwork_.end(), std::mt19937(std::random_device{}()));
     slide_ = 0;
@@ -1409,6 +1565,7 @@ bool Launcher::value_slider(const char* id, float* value, float minimum, float m
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(), size = measure(body_bold_, font_size, label);
     const float grab = ImGui::GetStyle().GrabMinSize, t = std::clamp((*value - minimum) / (maximum - minimum), 0.0f, 1.0f);
     const float centre = a.x + 2 + grab / 2 + t * (b.x - a.x - 4 - grab);  // ImGui's grab, 2 px in from the frame
+    list_->AddRectFilled(ImVec2(a.x + 2, a.y + 2), ImVec2(centre, b.y - 2), fade(kRed, 0.22f));
     const float x = t < 0.5f ? centre + grab / 2 + px(8) : centre - grab / 2 - px(8) - size.x;
     text(body_bold_, font_size, ImVec2(x, a.y + (b.y - a.y - size.y) / 2), kInk, label);
     return changed;
@@ -1543,15 +1700,14 @@ int resolution_index(float scale) {
 
 // The quality presets leave the resolution alone (its own row): choosing one never undoes the other.
 struct Quality {
-    float anisotropy, effects, ambient_occlusion;
+    float anisotropy, effects;
 };
-constexpr Quality kQualities[3] = {{1, 0, 0}, {8, 1, 0}, {16, 1, 0.6f}};  // High: the defaults
+constexpr Quality kQualities[3] = {{1, 0}, {8, 1}, {16, 1}};  // High: the defaults
 
 int Launcher::quality_preset() const {
     for (int i = 0; i < 3; ++i) {
         const Quality& q = kQualities[i];
-        if (setting("anisotropy") == q.anisotropy && (setting("effects") != 0) == (q.effects != 0) &&
-            setting("ambient_occlusion") == q.ambient_occlusion) {
+        if (setting("anisotropy") == q.anisotropy && (setting("effects") != 0) == (q.effects != 0)) {
             return i;
         }
     }
@@ -1562,7 +1718,6 @@ void Launcher::apply_quality(int preset) {
     const Quality& q = kQualities[preset];
     set_setting("anisotropy", q.anisotropy);
     set_setting("effects", q.effects);
-    set_setting("ambient_occlusion", q.ambient_occlusion);
 }
 
 // The controller's own symbols in the launcher and the menu: PlayStation's for a DualSense, DualShock 4 or 3 (SDL's
@@ -1773,24 +1928,25 @@ void Launcher::page_move_data() {
     cursor_ += px(52);
 }
 
+std::string date_text(std::filesystem::file_time_type time) {
+    const std::time_t seconds = std::chrono::system_clock::to_time_t(
+        std::chrono::time_point_cast<std::chrono::system_clock::duration>(std::chrono::clock_cast<std::chrono::system_clock>(time)));
+    std::tm local{};
+    localtime_s(&local, &seconds);
+    char text[32] = {};
+    std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &local);
+    return text;
+}
+
 // Saves in another data folder, asked once: nothing else is on the screen, so the game never starts without an answer.
 void Launcher::page_other_saves() {
     const Texts& t = T();
     const OtherSaves& other = *other_saves_;
-    const auto when = [](std::filesystem::file_time_type time) {
-        const std::time_t seconds = std::chrono::system_clock::to_time_t(
-            std::chrono::time_point_cast<std::chrono::system_clock::duration>(std::chrono::clock_cast<std::chrono::system_clock>(time)));
-        std::tm local{};
-        localtime_s(&local, &seconds);
-        char text[32] = {};
-        std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &local);
-        return std::string(text);
-    };
     title(t.saves_title);
     lead(other_saves_failed_ ? t.saves_failed : t.saves_lead);
     const std::u8string folder = other.folder.u8string();
-    std::string facts = std::string(folder.begin(), folder.end()) + "\n" + t.saves_there + ": " + when(other.newest);
-    if (other.any_here) facts += std::string("\n") + t.saves_here + ": " + when(other.newest_here);
+    std::string facts = std::string(folder.begin(), folder.end()) + "\n" + t.saves_there + ": " + date_text(other.newest);
+    if (other.any_here) facts += std::string("\n") + t.saves_here + ": " + date_text(other.newest_here);
     if (other.also_here) facts += std::string("\n") + t.saves_backup_note;
     lead(facts.c_str());
     if (big_button(t.saves_use, "##saves_use", true)) {
@@ -1815,9 +1971,99 @@ void Launcher::other_saves_done(const char* answer) {
     const std::u8string folder = other_saves_->folder.u8string();
     other_saves_answered(data_directory(), std::string(answer) + " " + std::string(folder.begin(), folder.end()));
     other_saves_.reset();
+    read_saves();
     wizard_ = !disc_;
     page_since_ = static_cast<float>(ImGui::GetTime());
     if (questions_only_ && disc_) play_ = done_ = true;
+}
+
+void Launcher::read_saves() {
+    saves_here_ = saves_in(data_directory());
+    saves_backups_ = saves_backups(data_directory());
+}
+
+// The player's backups of the saves. Not in the game's menu: the game has its files open.
+void Launcher::saves_rows() {
+    const Texts& t = T();
+    const auto done = [](const char* format, const OtherSaves& backup) {
+        char line[96];
+        std::snprintf(line, sizeof(line), format, backup.folder.filename().string().c_str());
+        return std::string(line);
+    };
+    if (!saves_here_.saves.empty()) {
+        const std::string played = std::string(t.saves_here) + ": " + date_text(saves_here_.newest);
+        if (button_row(t.saves_copy, saves_line_.empty() ? played.c_str() : saves_line_.c_str(), t.saves_copy_button, "##saves_copy")) {
+            const bool copied = back_up_saves(data_directory());
+            read_saves();
+            saves_line_ = copied && !saves_backups_.empty() ? done(t.saves_copied, saves_backups_.front()) : t.saves_failed;
+            restore_line_.clear();
+            log_line("launcher: backup of the saves: %s", copied ? "made" : "failed");
+        }
+    }
+    if (saves_backups_.empty()) return;
+    row(t.saves_restore, restore_line_.empty() ? t.saves_restore_sub : restore_line_.c_str());
+    std::vector<std::string> labels{t.saves_choose};
+    for (const OtherSaves& backup : saves_backups_) labels.push_back(backup.folder.filename().string() + " \xC2\xB7 " + date_text(backup.newest));
+    std::vector<const char*> items;
+    for (const std::string& label : labels) items.push_back(label.c_str());
+    int chosen = 0;
+    if (combo("##saves_restore", items.data(), static_cast<int>(items.size()), &chosen) && chosen > 0) {
+        const OtherSaves backup = saves_backups_[chosen - 1];
+        const bool restored = use_other_saves(data_directory(), backup);
+        read_saves();
+        restore_line_ = restored ? done(t.saves_restored, backup) : t.saves_failed;
+        saves_line_.clear();
+        log_line("launcher: backup %s of the saves: %s", backup.folder.filename().string().c_str(), restored ? "restored" : "not restored");
+    }
+}
+
+// The settings a PC like this one gets at the first start and from the Apply button, and a line saying which: the
+// screen's resolution (720p on an integrated chip), its shape when wider than 16:9, 120 fps on a screen of 120 Hz with
+// a card of its own, the sharp textures with 4 GB of its own memory. The rest stays as the player or the preset set it.
+std::string Launcher::apply_auto() {
+    const SystemInfo& pc = system_;
+    if (pc.height <= 0) return {};
+    const bool wide = wider_than_16_9(pc), integrated = !pc.dedicated && pc.height > 720;
+    const int rate = pc.dedicated && pc.hz >= 119 ? 120 : 60;
+    const bool sharp = pc.video_gigabytes() >= 4;
+    set_setting("render_scale", integrated ? 1.5f : 0);
+    set_setting("widescreen", wide ? 2.0f : 1.0f);
+    set_setting("frame_rate", static_cast<float>(rate));
+    set_setting("sharp_textures", sharp ? 1.0f : 0);
+    char chosen[128], line[192];
+    std::snprintf(chosen, sizeof(chosen), "%dp \xC2\xB7 %s \xC2\xB7 %d fps%s%s", integrated ? 720 : pc.height,
+                  wide ? wide_name(pc) : "16:9", rate, sharp ? " \xC2\xB7 " : "", sharp ? T().sharp_short : "");
+    log_line("launcher: automatic setup: %s", chosen);
+    std::snprintf(line, sizeof(line), T().auto_done, chosen);
+    return line;
+}
+
+// A row as in Settings: heading and detail on the left, the button (if any) flush right, the whole row lit when
+// selected.
+bool Launcher::button_row(const char* heading, const char* detail, const char* label, const char* id) {
+    row(heading, detail, false, 170);
+    const float top = origin_.y + cursor_;
+    bool pressed = false;
+    if (label) {
+        const float x = origin_.x + panel_width_ - measure(body_bold_, px(18), label).x - px(28);
+        pressed = small_button(label, ImVec2(x, top + px(6)), id);
+    }
+    focus_frame(ImVec2(origin_.x - px(24), top), ImVec2(origin_.x + panel_width_ + px(14), top + px(52) + row_extra_));
+    cursor_ += px(58) + row_extra_;
+    row_extra_ = 0;
+    list_->AddLine(ImVec2(origin_.x, origin_.y + cursor_ - px(6)), ImVec2(origin_.x + panel_width_, origin_.y + cursor_ - px(6)),
+                   fade(IM_COL32(255, 255, 255, 16)));
+    return pressed;
+}
+
+// The picture's shape: the third only on a screen wider than 16:9 (or when already chosen), named as that screen is.
+void Launcher::aspect_row(bool restart) {
+    const Texts& t = T();
+    row(t.aspect, t.aspect_sub, restart);
+    const bool wide = wider_than_16_9(system_) || setting("widescreen") >= 2;
+    const char* aspects[] = {"4:3", "16:9", wider_than_16_9(system_) ? wide_name(system_) : "21:9"};
+    int aspect = std::clamp(static_cast<int>(setting("widescreen")), 0, wide ? 2 : 1);
+    if (segmented("##aspect", aspects, wide ? 3 : 2, &aspect)) set_setting("widescreen", static_cast<float>(aspect));
 }
 
 void Launcher::page_play() {
@@ -1843,6 +2089,11 @@ void Launcher::page_play() {
         page_ = Page::kSettings;
         page_since_ = static_cast<float>(ImGui::GetTime());
     }
+    if (!system_line_.empty() && status(true, t.your_pc, system_line_.c_str(), t.edit, "##pc")) {
+        page_ = Page::kSettings;
+        settings_tab_ = 1;  // where the automatic setup is
+        page_since_ = static_cast<float>(ImGui::GetTime());
+    }
     cursor_ = std::max(cursor_, view_bottom_ - origin_.y - px(130));  // Play at the foot of the column
     if (big_button(t.play, "##play", disc_.has_value())) {
         if (disc_) {
@@ -1851,6 +2102,19 @@ void Launcher::page_play() {
             choose_disc();
         }
     }
+}
+
+// The folder of the player's own skins in Explorer: made here, when asked for, with the template to copy.
+void open_skins_folder() {
+    const std::filesystem::path folder = data_directory() / "skins";
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    if (!error) {
+        std::filesystem::copy(program_directory() / kSkinTemplate, folder / kSkinTemplate,
+                              std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing, error);
+    }
+    if (error) log_line("launcher: skins folder: %s", error.message().c_str());
+    ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void Launcher::page_settings() {
@@ -1888,6 +2152,38 @@ void Launcher::page_settings() {
             if (static_cast<int>(setting("game_language")) == kLanguages[i]) index = i;
         }
         if (combo("##language", names, 6, &index)) set_setting("game_language", static_cast<float>(kLanguages[index]));
+        row(in_language("Hero", "Eroe", "Her\xC3\xB3i", "H\xC3\xA9roe"),
+            in_language("Only the look: every move stays", "Solo l'aspetto: le mosse restano tutte",
+                        "S\xC3\xB3 a apar\xC3\xAAncia: os movimentos ficam", "Solo el aspecto: los movimientos se mantienen"));
+        // The game's three costumes, the player's own skins (looked for again every 2 s: one copied there shows up without
+        // a restart) and, in the launcher, their folder.
+        static std::vector<std::string> folders;
+        static ULONGLONG listed = 0;
+        if (!listed || GetTickCount64() - listed > 2000) {
+            listed = GetTickCount64();
+            folders = hero_skins(hero_skin_places());
+        }
+        std::vector<const char*> skins = {"Spider-Man", "Peter Parker",
+                                          in_language("Spider-Man (Unmasked)", "Spider-Man (senza maschera)",
+                                                      "Spider-Man (sem m\xC3\xA1scara)", "Spider-Man (sin m\xC3\xA1scara)")};
+        for (const std::string& folder : folders) skins.push_back(folder.c_str());
+        const int own_end = static_cast<int>(skins.size());
+        if (!in_game_) skins.push_back(in_language("Skins folder...", "Cartella delle skin...", "Pasta das skins...", "Carpeta de skins..."));
+        int skin = std::clamp(static_cast<int>(setting("hero_skin")), 0, 2);
+        const std::string chosen = setting_text("hero_skin_folder");
+        for (size_t i = 0; i < folders.size(); ++i) {
+            if (folders[i] == chosen) skin = static_cast<int>(3 + i);
+        }
+        if (combo("##hero_skin", skins.data(), static_cast<int>(skins.size()), &skin)) {
+            if (skin == own_end) {
+                open_skins_folder();
+            } else if (skin < 3) {
+                set_setting("hero_skin", static_cast<float>(skin));
+                setting_save_text("hero_skin_folder", "");
+            } else {
+                setting_save_text("hero_skin_folder", folders[skin - 3]);
+            }
+        }
         row(t.time_of_day, t.time_of_day_sub, false, 450);
         static const float kHours[] = {-1, 6.5f, 12, 18, 22.5f};
         const char* times[] = {t.time_game, t.dawn, t.day, t.sunset, t.night};
@@ -1906,11 +2202,13 @@ void Launcher::page_settings() {
             set_setting("rumble", std::round(rumble));
             gamepad_set_rumble_scale(setting("rumble") / 100.0f);  // in the game, from its next request
         }
+        if (!in_game_) saves_rows();
     } else if (settings_tab_ == 1) {
-        row(t.aspect, t.aspect_sub, true);
-        const char* aspects[] = {"4:3", "16:9", "21:9"};
-        int aspect = std::clamp(static_cast<int>(setting("widescreen")), 0, 2);
-        if (segmented("##aspect", aspects, 3, &aspect)) set_setting("widescreen", static_cast<float>(aspect));
+        if (system_.height > 0 &&
+            button_row(t.auto_config, auto_line_.empty() ? system_line_.c_str() : auto_line_.c_str(), t.auto_apply, "##auto")) {
+            auto_line_ = apply_auto();
+        }
+        aspect_row(true);
         row(t.field_of_view, t.field_of_view_sub);
         float view = setting("field_of_view");
         if (slider("##field_of_view", &view, 75, 130, "%.0f%%")) set_setting("field_of_view", std::round(view));
@@ -1922,7 +2220,9 @@ void Launcher::page_settings() {
             nv2a_set_full_screen(mode != 0);
         }
         const char* toggle[] = {t.off, t.on};
-        row(t.fps, t.fps_sub, true);
+        char fps_detail[128];
+        if (system_.hz > 0) std::snprintf(fps_detail, sizeof(fps_detail), t.fps_screen, system_.hz, system_.hz >= 119 ? 120 : 60);
+        row(t.fps, system_.hz > 0 ? fps_detail : t.fps_sub, true);
         const char* rates[] = {"30", "60", "120"};
         static const float kRates[] = {30, 60, 120};
         int rate = setting("frame_rate") >= 120 ? 2 : setting("frame_rate") >= 60 ? 1 : 0;
@@ -1961,17 +2261,26 @@ void Launcher::page_settings() {
             row(t.scale, t.scale_sub, true);
             char screen_lines[16];
             std::snprintf(screen_lines, sizeof(screen_lines), "%ldp", screen);
-            char labels[kResolutionCount][32];
+            // Up to the screen's lines, and one more, as supersampling, on a card of its own; the current choice stays.
+            const int chosen = resolution_index(setting("render_scale"));
+            const long lines_on_screen = system_.height > 0 ? system_.height : screen;
+            char labels[kResolutionCount][48];
             const char* names[kResolutionCount];
+            int shown[kResolutionCount], count = 0, current = 0;
+            bool above = false;
             for (int i = 0; i < kResolutionCount; ++i) {
-                std::snprintf(labels[i], sizeof(labels[i]), "%s \xC2\xB7 %s", kResolutions[i].name,
-                              kResolutions[i].lines ? kResolutions[i].lines : screen_lines);
-                names[i] = labels[i];
+                const bool fits = kResolutions[i].scale <= 0 || kResolutions[i].scale * 480 <= lines_on_screen + 8;
+                const bool super = !fits && system_.dedicated && !above;
+                if (!fits && !super && i != chosen) continue;
+                above |= !fits;
+                std::snprintf(labels[count], sizeof(labels[count]), "%s \xC2\xB7 %s%s%s", kResolutions[i].name,
+                              kResolutions[i].lines ? kResolutions[i].lines : screen_lines, super ? " \xC2\xB7 " : "",
+                              super ? t.supersampling : "");
+                names[count] = labels[count];
+                if (i == chosen) current = count;
+                shown[count++] = i;
             }
-            int resolution = resolution_index(setting("render_scale"));
-            if (combo("##scale", names, kResolutionCount, &resolution)) {
-                set_setting("render_scale", kResolutions[resolution].scale);
-            }
+            if (combo("##scale", names, count, &current)) set_setting("render_scale", kResolutions[shown[current]].scale);
         }
         row(t.anisotropy, nullptr);  // applies at once (xport 0.2.13)
         const char* levels[] = {"1x", "4x", "8x", "16x"};
@@ -2000,6 +2309,9 @@ void Launcher::page_settings() {
         row(t.letterbox, t.letterbox_sub);
         int bars = setting("letterbox") != 0 ? 1 : 0;
         if (segmented("##letterbox", toggle, 2, &bars)) set_setting("letterbox", static_cast<float>(bars));
+        row(t.motion_blur, t.motion_blur_sub);
+        int blur = setting("motion_blur") != 0 ? 1 : 0;
+        if (segmented("##motion_blur", toggle, 2, &blur)) set_setting("motion_blur", static_cast<float>(blur));
     } else if (settings_tab_ == 3) {
         // The player's screen, apart from the effects' looks, which leave them alone.
         row(t.gamma, t.gamma_sub);
@@ -2031,7 +2343,6 @@ void Launcher::page_settings() {
             {t.sharpen, "sharpen", 0, 1},           {t.bloom, "bloom", 0, 1},
             {t.bloom_threshold, "bloom_threshold", 0, 1}, {t.saturation, "saturation", 0.5f, 1.5f},
             {t.contrast, "contrast", 0.8f, 1.3f},   {t.vignette, "vignette", 0, 0.5f},
-            {t.occlusion, "ambient_occlusion", 0, 1}, {t.occlusion_radius, "ambient_occlusion_radius", 0.5f, 2},
         };
         const size_t shown = advanced ? std::size(sliders) : 0;
         const float gap = px(28), column = (panel_width_ - gap) / 2;
@@ -2061,15 +2372,16 @@ void Launcher::page_settings() {
     cursor_ += px(8);
     ImVec2 defaults_size;
     if (small_button(t.defaults, ImVec2(origin_.x, origin_.y + cursor_), "##defaults", &defaults_size)) {
-        for (const char* key : {"game_language", "frame_rate", "vsync", "time_of_day", "volume", "launcher_music", "pause_in_background",
-                                "rumble", "gamma", "brightness", "mouse_look", "mouse_sensitivity", "mouse_invert",
+        for (const char* key : {"game_language", "hero_skin", "frame_rate", "vsync", "time_of_day", "volume", "launcher_music", "pause_in_background",
+                                "rumble", "gamma", "brightness", "mouse_look", "mouse_sensitivity", "mouse_invert", "mouse_camera_hold",
                                 "widescreen", "fullscreen", "fps_counter", "render_scale", 
                                 "anisotropy", "gpu_vertices", "sharp_2d", "sharp_textures", "draw_distance", "hud_aspect", "field_of_view",
-                                "letterbox", "effects", "sharpen", "bloom",
+                                "letterbox", "motion_blur", "effects", "sharpen", "bloom",
                                 "bloom_threshold", "saturation", "contrast", "vignette",
-                                "effects_advanced", "ambient_occlusion", "ambient_occlusion_radius"}) {
+                                "effects_advanced"}) {
             set_setting(key, setting_default(key));
         }
+        setting_save_text("hero_skin_folder", "");
         nv2a_set_full_screen(setting("fullscreen") != 0);
         renderer_set_effects(setting("effects") != 0);
     }
@@ -2124,6 +2436,17 @@ void Launcher::page_controls() {
         row(t.mouse_invert, t.mouse_invert_sub);
         int invert = setting("mouse_invert") != 0 ? 1 : 0;
         if (segmented("##mouse_invert", toggle, 2, &invert)) set_setting("mouse_invert", static_cast<float>(invert));
+        // How long the camera stays where the mouse left it (issue 14: only in sm2port.ini, and with no "never"). A time
+        // of the player's own in the file stays, named in the middle choice.
+        row(t.camera_back, t.camera_back_sub);
+        const float hold = setting("mouse_camera_hold");
+        static float seconds = setting_default("mouse_camera_hold");
+        if (hold > 0) seconds = hold;
+        char after[32];
+        std::snprintf(after, sizeof(after), t.camera_back_after, seconds);
+        const char* returns[] = {t.camera_back_now, after, t.camera_back_never};
+        int back = hold < 0 ? 2 : hold > 0 ? 1 : 0;
+        if (segmented("##mouse_camera_hold", returns, 3, &back)) set_setting("mouse_camera_hold", back == 0 ? 0 : back == 1 ? seconds : -1);
     } else if (controls_tab_ == 2) {
         page_pad_buttons(row_height, column);
     } else {
@@ -2268,30 +2591,41 @@ void Launcher::page_system_keys(float row_height) {
 }
 
 // The update notice: on the first page only when there is a newer version, on About always. An installed copy
-// (the setup's uninstaller next to sm2.exe) opens the new installer's link, which the browser downloads; a portable
-// one opens the release page. sm2port downloads and starts nothing by itself.
+// (the setup's uninstaller next to sm2.exe) downloads and checks the new installer, which the player then starts; where
+// that cannot be done or fails, the browser downloads it. A portable copy opens the release page.
 void Launcher::update_row(bool always) {
     const Texts& t = T();
-    int state;
+    int state, download;
     std::string version, url, setup_url;
     {
         std::lock_guard<std::mutex> lock(updates_.mutex);
         state = updates_.state;
+        download = updates_.download;
         version = updates_.version;
         url = updates_.url;
         setup_url = updates_.setup_url;
     }
     if (setting("check_updates") == 0 || state == 3 || (!always && state != 2)) return;
-    const bool by_setup = installed_copy() && !setup_url.empty();
+    if (state != 2) {
+        status(true, state == 0 ? t.checking : t.up_to_date, "", nullptr, nullptr);
+        return;
+    }
     char found[96];
     std::snprintf(found, sizeof(found), t.update_found, version.c_str());
-    if (state == 2) {
-        if (status(false, found, by_setup ? t.update_install_sub : t.update_sub, by_setup ? t.update_now : t.open,
-                   "##update")) {
+    const bool by_setup = installed_copy() && !setup_url.empty();
+    const bool here = self_update() && download != 3;
+    if (download == 1) {
+        status(false, t.downloading, found, nullptr, nullptr, true);
+    } else if (download == 2) {
+        if (status(true, t.update_ready, found, t.update_install_small, "##update")) install_requested_ = true;
+    } else if (status(false, download == 3 ? t.update_failed : found,
+                      here ? t.update_install_sub : by_setup ? t.update_browser_sub : t.update_sub,
+                      by_setup ? t.update_now : t.open, "##update", download != 3)) {
+        if (here) {
+            start_update_download();
+        } else {
             ShellExecuteA(nullptr, "open", (by_setup ? setup_url : url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
-    } else {
-        status(true, state == 0 ? t.checking : t.up_to_date, "", nullptr, nullptr);
     }
 }
 
@@ -2308,14 +2642,62 @@ bool Launcher::installed_copy() {
     return update_test() || (!portable_mode() && std::filesystem::exists(program_directory() / "unins000.exe", ignored));
 }
 
-// The new version's notice, over the first page once per start: what is new, then Update (an installed copy: the
-// browser downloads the new installer) or the release page (a portable copy), or Later.
+// Whether the launcher itself can download and start the update: an installed copy of a signed program, a release with
+// its installer and SHA256SUMS. Never from the game's menu: the setup would replace what is running.
+bool Launcher::self_update() {
+    if (in_game_ || !installed_copy()) return false;
+    std::lock_guard<std::mutex> lock(updates_.mutex);
+    return updates_.can_install && !updates_.setup_url.empty() && !updates_.sums_url.empty();
+}
+
+void Launcher::start_update_download() {
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        if (updates_.download == 1) return;
+        updates_.download = 1;
+        updates_.received = updates_.size = 0;
+    }
+    if (download_thread_.joinable()) download_thread_.join();  // an earlier one, finished
+    updates_.cancel = false;
+    download_thread_ = std::thread(download_update, &updates_);
+}
+
+// The player pressed Install: the installer, which waited in %TEMP%, is checked again and started, and the launcher
+// closes so that it can replace the program's files. Should Windows refuse to start it, Explorer shows it instead.
+// Called between frames: ShellExecute sends messages to our window, whose thread waits for the UI lock a frame holds.
+void Launcher::install_update() {
+    std::filesystem::path setup;
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        setup = updates_.setup_file;
+    }
+    if (!same_publisher(setup, program_file())) {
+        log_line("launcher: update: the saved installer no longer passes the check");
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        updates_.download = 3;
+        return;
+    }
+    const HINSTANCE started = ShellExecuteW(window_, L"open", setup.c_str(), nullptr, setup.parent_path().c_str(), SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(started) <= 32) {
+        const std::wstring argument = L"/select,\"" + setup.wstring() + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", argument.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+    log_line("launcher: update: %s the installer, closing", reinterpret_cast<INT_PTR>(started) > 32 ? "started" : "showing");
+    done_ = true;
+}
+
+// The new version's notice, over the first page once per start: what is new, then Update (the download with its
+// progress, then Install; or the browser's download) or the release page (a portable copy), or Later.
 void Launcher::page_update() {
     const Texts& t = T();
+    int download;
+    uint64_t received, size;
     std::string version, url, setup_url;
     std::vector<std::string> points;
     {
         std::lock_guard<std::mutex> lock(updates_.mutex);
+        download = updates_.download;
+        received = updates_.received, size = updates_.size;
         version = updates_.version, url = updates_.url, setup_url = updates_.setup_url;
         points = updates_.points;
     }
@@ -2331,13 +2713,31 @@ void Launcher::page_update() {
         cursor_ += point_size.y + px(10);
     }
     cursor_ += px(8);
-    const bool installed = installed_copy();
-    if (installed && !setup_url.empty()) {
-        if (big_button(t.update_big, "##update_big", true)) ShellExecuteA(nullptr, "open", setup_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (download == 1) {
+        std::snprintf(line, sizeof(line), t.update_progress, received / 1048576.0, size / 1048576.0);
+        status(false, t.downloading, size ? line : "", nullptr, nullptr, true);
+        if (size) {  // the bar under the row
+            const float y = origin_.y + cursor_ - px(14), fraction = std::min(1.0f, static_cast<float>(received) / size);
+            list_->AddRectFilled(ImVec2(origin_.x, y), ImVec2(origin_.x + panel_width_, y + px(4)), fade(IM_COL32(255, 255, 255, 30)));
+            list_->AddRectFilled(ImVec2(origin_.x, y), ImVec2(origin_.x + panel_width_ * fraction, y + px(4)), fade(kRed));
+        }
+        return;  // no Later while it downloads: the download goes on in any case
+    }
+    if (download == 2) {
+        if (big_button(t.update_install, "##update_install", true)) install_requested_ = true;
         lead(t.update_install_note);
     } else {
-        if (big_button(t.update_page, "##update_page", true)) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (!installed) lead(t.update_portable_note);
+        if (download == 3) status(false, t.update_failed, "", nullptr, nullptr);
+        const bool installed = installed_copy();
+        if (download != 3 && self_update()) {
+            if (big_button(t.update_big, "##update_big", true)) start_update_download();
+        } else if (installed && !setup_url.empty()) {
+            if (big_button(t.update_big, "##update_big", true)) ShellExecuteA(nullptr, "open", setup_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            lead(t.update_browser_note);
+        } else {
+            if (big_button(t.update_page, "##update_page", true)) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (!installed) lead(t.update_portable_note);
+        }
     }
     if (small_button(t.update_later, ImVec2(origin_.x, origin_.y + cursor_), "##update_later")) {
         update_prompt_ = false;
@@ -2364,8 +2764,18 @@ void report_problem() {
             line[std::strcspn(line, "\r\n")] = 0;
             const char* text = without_stamp(line);
             if (std::strncmp(text, "host: ", 6) != 0 || std::strstr(text, "(software)")) continue;
+            std::string host = text + 6;
+            // Windows' version texts reach the log in the ANSI code page ("Microsoft® Windows®"), and GitHub answers an
+            // address that is not UTF-8 with HTTP 400 (mc3port discussion 44): such a line is made UTF-8 here.
+            if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, host.c_str(), -1, nullptr, 0)) {
+                wchar_t wide[512] = {};
+                char converted[1536] = {};
+                MultiByteToWideChar(CP_ACP, 0, host.c_str(), -1, wide, 512);
+                WideCharToMultiByte(CP_UTF8, 0, wide, -1, converted, sizeof(converted), nullptr, nullptr);
+                host = converted;
+            }
             if (!system.empty()) system += "; ";
-            system += text + 6;
+            system += host;
         }
         std::fclose(file);
     }
@@ -2443,10 +2853,7 @@ void Launcher::page_wizard() {
         const char* qualities[] = {t.original, t.balanced, t.high};
         int preset = quality_preset();
         if (segmented("##quality", qualities, 3, &preset)) apply_quality(preset);
-        row(t.aspect, t.aspect_sub);
-        const char* aspects[] = {"4:3", "16:9", "21:9"};
-        int aspect = std::clamp(static_cast<int>(setting("widescreen")), 0, 2);
-        if (segmented("##aspect", aspects, 3, &aspect)) set_setting("widescreen", static_cast<float>(aspect));
+        aspect_row(false);
         row(t.fps, t.fps_sub, true);
         const char* rates[] = {"30", "60", "120"};
         static const float kRates[] = {30, 60, 120};
@@ -2521,12 +2928,12 @@ void Launcher::frame(float now, float dt) {
     after_frame(now, since);
 }
 
-// The logo (from the disc) or the name, and the port's tag under it.
+// The logo, or the name if Windows cannot read the picture, and the port's tag under it.
 void Launcher::header(float since) {
     g_alpha = ease_out(since / 1.0f);
     const ImVec2 logo_at(px(86), px(54) - px(30) * (1 - g_alpha));
     if (logo_) {
-        list_->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(logo_.Get())), logo_at, ImVec2(logo_at.x + px(460), logo_at.y + px(115)),
+        list_->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(logo_.Get())), logo_at, ImVec2(logo_at.x + px(500), logo_at.y + px(84.5f)),
                         ImVec2(0, 0), ImVec2(1, 1), fade(IM_COL32_WHITE));
     } else {
         text(black_, px(64), logo_at, kInk, "SPIDER-MAN");
@@ -2592,9 +2999,7 @@ void Launcher::panel(float now, float since) {
             case Page::kControls: page_controls(); break;
             case Page::kAbout: page_about(); break;
             case Page::kLauncher: page_launcher(); break;
-            case Page::kQuit:
-                if (in_game_) page_exit();
-                break;
+            case Page::kQuit: page_exit(); break;
         }
     }
     ImGui::PopStyleVar();
@@ -2710,13 +3115,12 @@ void Launcher::leave_page_on_left() {
 }
 
 // The menu on the left: one item per page, the current one on a leaning red bar. Moving the mouse over an item opens
-// its page; Quit (launcher) and Resume (game) act when pressed. Keyboard and controller: up and down move through the
+// its page; Resume (game) acts when pressed. Keyboard and controller: up and down move through the
 // items (and their pages), right enters the page, Enter or A acts or enters.
 void Launcher::side_menu(float now, float since, const char* const* labels, const Page* targets, int count) {
-    const auto action_only = [&](int i) { return targets[i] == Page::kQuit && !in_game_; };
     const auto select = [&](int i) {
         menu_cursor_ = i;
-        if (!action_only(i) && page_ != targets[i]) {
+        if (page_ != targets[i]) {
             page_ = targets[i];
             page_since_ = now;
         }
@@ -2724,8 +3128,6 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
     const auto act = [&](int i) {
         if (in_game_ && targets[i] == Page::kPlay) {
             resume();
-        } else if (!in_game_ && targets[i] == Page::kQuit) {
-            done_ = true;
         } else if (!in_game_ && targets[i] == Page::kPlay && disc_) {
             play_ = done_ = true;
         } else {
@@ -2733,7 +3135,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
             focus_panel_ = true;
         }
     };
-    if (menu_cursor_ >= count || (!action_only(menu_cursor_) && targets[menu_cursor_] != page_)) {
+    if (menu_cursor_ >= count || targets[menu_cursor_] != page_) {
         for (int i = 0; i < count; ++i) {
             if (targets[i] == page_) menu_cursor_ = i;
         }
@@ -2745,7 +3147,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
             select((menu_cursor_ + 1) % count);
         } else if (key_pressed({ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_GamepadFaceDown})) {
             act(menu_cursor_);
-        } else if (key_pressed({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight}) && !action_only(menu_cursor_)) {
+        } else if (key_pressed({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight})) {
             menu_has_focus_ = false;
             focus_panel_ = true;
         }
@@ -2756,11 +3158,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
         const bool next = key_pressed({ImGuiKey_GamepadR1, ImGuiKey_E, ImGuiKey_PageDown});
         if (previous || next) {
             if (!menu_has_focus_) back_to_menu();
-            int i = menu_cursor_;
-            do {
-                i = (i + (next ? 1 : count - 1)) % count;
-            } while (action_only(i));
-            select(i);
+            select((menu_cursor_ + (next ? 1 : count - 1)) % count);
         }
     }
     for (int i = 0; i < count; ++i) {
@@ -2788,9 +3186,7 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
             select(i);
             act(i);
         }
-        // The current page's item, or Quit while the cursor is on it.
-        const bool current = action_only(menu_cursor_) ? menu_cursor_ == i : targets[i] == page_;
-        const float on = anim(ImGui::GetID(labels[i]), current);
+        const float on = anim(ImGui::GetID(labels[i]), targets[i] == page_);
         const float shift = px(16) * on;
         const float bar = measure(black_, px(36), labels[i]).x + px(64);  // the label plus padding
         const ImVec2 b(a.x + bar * on + shift, a.y + px(54));
@@ -3339,9 +3735,14 @@ void Launcher::page_paused() {
 
 void Launcher::page_exit() {
     const Texts& t = T();
-    title(t.exit_game);
-    lead(t.exit_lead);
+    title(in_game_ ? t.exit_game : t.quit);
+    if (in_game_) lead(t.exit_lead);
+    else cursor_ += px(20);
     if (big_button(t.exit_now, "##exit", false)) {
+        if (!in_game_) {
+            done_ = true;
+            return;
+        }
         log_line("game menu: exit");
         end_process(0);
     }
@@ -3541,9 +3942,19 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
         return open_game_disc(exe_directory_);
     }
     nv2a_set_window_hook(window_hook);
+    system_ = detect_system(window_);
+    if (system_.height > 0) {
+        char line[192];
+        std::snprintf(line, sizeof(line), "%s \xC2\xB7 %llu GB \xC2\xB7 %dx%d \xC2\xB7 %d Hz", system_.gpu.c_str(),
+                      static_cast<unsigned long long>(system_.video_gigabytes()), system_.width,
+                      system_.height, system_.hz);
+        system_line_ = line;
+    }
+    if (settings_file_new()) apply_auto();  // a first start: fitted to this PC
     disc_ = find_game_disc(exe_directory_, disc_problem_);
     move_prompt_ = old_data_in_use();
     other_saves_ = pending_other_saves();
+    read_saves();
     wizard_ = !disc_ || move_prompt_ || other_saves_;
     focus_panel_ = move_prompt_ || other_saves_;  // Move now, or Copy my saves, already selected: one press of A
     if (setting("check_updates") != 0) update_thread_ = std::thread(check_for_updates, &updates_);
@@ -3557,6 +3968,8 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
     if (GetEnvironmentVariableA("SM2_LAUNCHER_PAGE", page, sizeof(page)) && !wizard_) {
         page_ = !std::strcmp(page, "settings") ? Page::kSettings : !std::strcmp(page, "controls") ? Page::kControls
                 : !std::strcmp(page, "about") ? Page::kAbout : Page::kPlay;
+        char tab[4] = {};  // SM2_LAUNCHER_TAB=0..4: the settings tab
+        if (GetEnvironmentVariableA("SM2_LAUNCHER_TAB", tab, sizeof(tab))) settings_tab_ = std::clamp(std::atoi(tab), 0, 4);
     }
     music_ = std::make_unique<LauncherMusic>();
     log_line("launcher: open (%s)%s", disc_ ? "disc found" : "first-run guide", other_saves_ ? ", saves found in another folder" : "");
@@ -3592,6 +4005,10 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
         draw_background(time);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
         swap_chain_->Present(1, 0);
+        if (install_requested_) {  // outside the lock, like the dialogs
+            install_requested_ = false;
+            install_update();
+        }
         if (choose_disc_requested_) {  // outside the lock: see choose_disc
             choose_disc_requested_ = false;
             run_disc_dialog();
@@ -3603,6 +4020,7 @@ std::optional<GameDisc> Launcher::run(bool questions_only) {
 }
 
 Launcher* g_game_menu = nullptr;  // start_game_menu; lives as long as the game
+bool g_game_window_was_active = false;  // the game window has been in front (game_window_hook)
 
 // The game window's messages: F1 opens and closes the menu, the window going to the background opens it (setting
 // pause_in_background); while it is open, the launcher's input handling.
@@ -3612,7 +4030,11 @@ bool game_window_hook(HWND window, UINT message, WPARAM wparam, LPARAM lparam, L
         *result = 0;
         return true;
     }
-    if (message == WM_ACTIVATEAPP && !wparam && setting("pause_in_background") != 0) g_game_menu->request_open();
+    // Only once the window has been in front: under Wine/XWayland it may open without focus and be told so at once,
+    // which paused the game before it was ever shown (mc3port issue 49).
+    if (message == WM_ACTIVATEAPP && wparam) g_game_window_was_active = true;
+    if (message == WM_ACTIVATEAPP && !wparam && g_game_window_was_active && setting("pause_in_background") != 0)
+        g_game_menu->request_open();
     return g_game_menu->visible() && window_hook(window, message, wparam, lparam, result);
 }
 
@@ -3631,6 +4053,7 @@ std::optional<GameDisc> run_launcher(HWND window, const std::filesystem::path& e
 void start_game_menu(HWND window, const std::filesystem::path& disc_path) {
     g_game_menu = new Launcher(window, program_directory(), true);
     g_game_menu->set_disc_path(disc_path);
+    g_game_window_was_active = GetForegroundWindow() == window;  // the launcher's window, often already in front
     nv2a_set_window_hook(game_window_hook);
     renderer_set_overlay(draw_game_menu);
 }

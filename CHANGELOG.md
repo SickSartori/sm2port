@@ -1,5 +1,196 @@
 # Changelog
 
+## 0.2.4 (2026-12-26)
+
+### Added
+
+- **Backups of your saves, from the launcher** (Settings, Game; the idea is from WebBug2): one button copies them to a
+  new numbered folder in `saves_backup`, and a list puts one back. The saves a restore replaces become a backup
+  themselves, so nothing is lost by choosing the wrong one.
+
+- **System Link's network card, experimental and off by default** (setting `system_link = 1`; found in mc3port, where
+  two copies on one PC listed, hosted and joined a match): the game's own network driver has a card to talk to, its
+  frames travelling in UDP on your local network, or, with `system_link_transport = 1`, to a tunnel program such as
+  XLink Kai (`system_link_remote`, `system_link_local`). With `system_link = 0` nothing is opened on the network and
+  the game behaves as before. Not tried with Spider-Man 2 beyond starting it with the setting on and off: in its
+  first minute it did not use the card.
+
+- **Automatic setup in the launcher** (found in mc3port): at the first start, and with Apply in Settings > Display,
+  the launcher fits the settings to the screen its window is on and to the graphics card the game draws with: the
+  internal resolution of the screen (720p on integrated graphics), its shape when wider than 16:9, 120 fps on a screen
+  of 120 Hz or more with a card of its own, the sharp textures with 4 GB of video memory or more. A line says what it
+  found and what it set; the quality preset and the rest stay as you left them.
+
+- **The game's motion blur can be switched off** (Settings > Graphics > Motion blur, or `motion_blur = 0`; asked on
+  RecompLauncher): the blur the game lays over the whole picture in fast moves and attacks. The game has a developer
+  option for it, never set on a retail disc; sm2port takes the game's own way out of the effect while the setting is
+  off, and changing it applies at once, in the in-game menu too. The option and the effect were found in WebBug2's
+  notes.
+- **Hero costume** in Settings > Game and in the in-game menu (by Wastelander121, pull request 15): Spider-Man, Peter
+  Parker or Spider-Man unmasked, with the game's own costume change (the one its missions use). Only the look changes:
+  swinging, crawling and the rest stay. Missions that change the costume themselves still do. `hero_skin` in
+  `sm2port.ini`.
+- **Skins of your own** (by Wastelander121, pull request 15): every folder in `skins`, in the data folder or beside
+  `sm2.exe`, shows up under Hero after the game's three costumes, and swaps the hero's look at once. A skin is repainted
+  textures and a `skin.ini` that names the costume they paint; the models stay the game's. "Skins folder...", last under
+  Hero in the launcher, makes the folder and opens it, with a template to copy: its README lists every texture of the
+  three costumes by name and size, and how to get the originals from your disc.
+- **sm2port's own logo**, as mc3port has: the game's name in the same letters, redrawn sharp, with a "PC PORT" tag under
+  it, on the title screen, behind the menus before the game and in the launcher, where the name was only written. The
+  title picture still comes from your disc: only the logo is laid over it. A picture of your own in `textures_replace`
+  wins. The program's icon and the installer's pictures say "PC PORT" too.
+
+- **When the camera goes back behind Spider-Man, with the mouse** (issue 14; Controls > Mouse, in the launcher and in
+  the in-game menu): at once, after 3 seconds as before, or never. With "Never" the camera no longer
+  goes back behind him by itself while he runs: it waits for the mouse or for the game's own button to centre it. The
+  setting is `mouse_camera_hold`: a time of your own in `sm2port.ini` stays, and -1 is never.
+
+### Changed
+
+- **The launcher's choices follow your PC** (found in mc3port): the internal resolution list goes up to your screen's
+  lines, with one more marked "supersampling" on a card of its own; the third shape is offered only on a screen wider
+  than 16:9, named as that screen is (21:9 or 32:9); the frame rate row says how many Hz your screen runs at and what
+  suits it. A choice made before stays in the list. The Play page has a "Your PC" card (graphics card, its memory,
+  the screen) with Edit to the automatic setup, and the sliders show how far along they are.
+
+- **Compiled shaders come with sm2port** (the `shader_cache` folder next to `sm2.exe`, 2.7 MB; found in mc3port):
+  the first swing through the city no longer compiles them while you play. In a test from a clean install, 211 draws
+  waited for a shader or were left out for a frame; with the shipped ones, none. A shader not among them is still
+  compiled in the background and kept in your own `shader_cache`.
+- **A little less work for each thing the game draws** (found in mc3port, where it measured 3 to 5% less time on the
+  GPU thread for each draw): its vertices go from the game's memory straight into the queue for the thread that
+  draws, one copy instead of two, and its matrices, lights and vertex-program values are copied only when they
+  changed. In Spider-Man 2 tried swinging through the city for two minutes; not measured there.
+- **The drawing thread no longer keeps a processor core busy while it waits for work** (found in mc3port, xport
+  0.2.34): it now sleeps sooner and is woken in batches, when it has a processor core of its own (from three cores
+  up). Measured alternating both while swinging through the city on a laptop (i7-1360P): half the processor cycles on
+  that thread; the graphics thread waits about 5 ms a second longer for it (half a percent of its time). With two
+  cores and four threads it waits as before.
+- **The window remembers where it was and how big**, and whether it was maximized: at the next start it opens there
+  (settings `window_left`, `window_top`, `window_width`, `window_height`, `window_maximized`). If that place is on a
+  monitor no longer connected, it opens centred as before; if it is larger than the monitor's usable area, it is
+  made to fit. If a monitor is unplugged or its resolution lowered while playing, the window comes back into view.
+- **Full screen without a border, better kept**: F11 and Alt+Enter now remember the mode for the next start (they did
+  not; only the launcher did). Started in full screen, the framed window no longer shows for an instant first. If the
+  resolution or the monitors change while in full screen, the window covers its monitor again. Back to the window, it
+  returns as it was, also if it had been minimized.
+- **Updating from the launcher without the browser**: in a copy installed with the setup, Update downloads the new
+  installer, keeps it only if its SHA-256 is the release's and it is signed by the same publisher as the running
+  program, and starts it when you press Install. If that cannot be done, your browser downloads it as before. The
+  portable and Linux packages are updated as before. It shows from the update after this one.
+- **Quit in the launcher asks first**, on a page of its own as in the in-game menu (found in mc3port).
+- **The window cannot be made smaller than 800x585** (found in mc3port): below that the menu's page covered the logo and
+  the buttons.
+
+### Improved
+
+- **Enlarging the pictures (setting `sharp_2d`) takes about a third of the time** (found in mc3port, where a picture
+  redrawn every few seconds kept the enlarging thread busy): the enlarged pictures are the same but for one level of
+  255 in some values, where a calculation fell exactly between two.
+- **The graphics thread no longer reads the clock and does an atomic exchange for every draw** (a check for the debug
+  window that is nearly always off).
+- **The shader constants are queued for the drawing thread only when the game changed them** (found in mc3port, xport
+  0.2.25): each draw copied them again, almost always the same as the draw before.
+- **The game's drawing commands are read in blocks also after it goes back to the start of its buffer** (found in
+  mc3port, where it took about 10% off the time per draw of the thread that limits slower PCs; not measured in
+  Spider-Man 2): until then that stretch was read one word at a time.
+- **True 16:9** (by Wastelander121, pull request 15): the game's widescreen mode kept the width of its 4:3 view and showed less above and below, which
+  looked like a 4:3 picture stretched. The view now keeps the height of 4:3 and widens to the sides (at 16:9, 106
+  degrees across instead of 90), and the same at 21:9 and wider. `wide_view = 0` in `sm2port.ini` brings back the
+  game's own way. On the World disc the game's widescreen mode was never on at all, only its 4:3 picture stretched
+  (issue 13): it now is.
+
+### Fixed
+
+- **Opening Settings can no longer close the launcher or the game** (found in mc3port, where it did in the builds made on
+  GitHub; not seen in sm2port, which has the same code): the release's compiler could read a value from the stack in a way
+  that depends on who asks for it. The code is written so that it cannot, and every package is checked for it.
+- **Saves left in another folder are really found**: the question before the game starts, added in 0.1.5, never came up,
+  because the launcher looked for the saves one folder above the one the game writes them in. If you changed the way
+  you install or start sm2port, it now tells you where your earlier saves are and offers to copy them, once.
+- **Cars and the other sounds the game places in the city are heard from where they are**: each gets louder as it comes
+  near and fades out at the distance the game gives it (30 metres for a car's engine), is heard on its side as you turn
+  the camera, and changes pitch a little as it passes. Until now they all played in the middle and at full volume, near
+  or far. The distance is worked out as on the Xbox; the side is a level in each ear, not the console's filters.
+- **Sound effects stop under the game's pause menu** and go on from there when you leave it: the call with which the
+  game pauses a sound effect did nothing, so a sound playing in a loop could be heard for as long as the menu was
+  open. Music and voices already stopped.
+- **No sound device no longer stops the sounds for good**: with no speakers or headphones plugged in (or all
+  disabled), the sounds were never mixed, so streamed sounds never ended and the game could wait for them. They now
+  move on in time, silently (the same fix as mc3port, where the game froze at a race).
+- **Nor does a sound output that is stuck**: Windows can list the device as working while it plays nothing, and the
+  streamed sounds then never ended either. After half a second the game goes on without sound, and the log says so (the
+  same fix as mc3port, where the game froze at a loading).
+- **Stopped streamed sounds give their voice back**: a streamed sound stopped while XACT was still sending it pieces
+  kept them, so XACT never got that sound's voice back. The same fault made voice lines cut the music in Midnight
+  Club 3 (mc3port issue 43). Those pieces now go back to XACT as played at the next audio update.
+- **One game at a time**: starting sm2port again while it was already running (a second click on the shortcut,
+  a script run twice) opened a second game on the same settings, saves and log, and the two halved each other's
+  frame rate. The second start now says that sm2port is already running and closes. A copy in another folder still
+  starts; restarting from the in-game menu is not affected.
+- **No pause at start when the window opens behind others** (found in mc3port, issue 49): with
+  `pause_in_background = 1`, a window that opened without focus (Wine under XWayland) paused the game before it was
+  ever shown. The game now pauses in the background only after its window has been in front once.
+
+- **The launcher's problem report opens GitHub's form again** (found in mc3port, discussion 44): it filled in the system
+  from the log, where Windows' own version texts ("Microsoft® Windows®") are not written as UTF-8, and GitHub answered
+  that address with HTTP ERROR 400. They are made UTF-8 first.
+
+- **Shaders made wrong under Wine and Proton** (found in mc3port, issue 49, where car paint, films and menu text came
+  out black): Wine's own shader compiler makes some of the port's shaders wrong. The packages now hold Microsoft's
+  compiler, from the Windows SDK, as `d3dcompiler_47_microsoft.dll`, used only under Wine. On Windows nothing changes.
+  Not tried under Wine yet.
+
+- **The launcher opens sooner on laptops with a dedicated graphics card asleep** (found in mc3port, 1.7 s on an RTX
+  A500): for the log, sm2port asked Windows how much of the card's memory programs may use, and that question woke the
+  card first. It is now asked aside and written to the log when the answer comes.
+
+- **Commands written over before the GPU read them** (found in mc3port, the same Direct3D: "unknown push buffer
+  command" in the log and garbled drawing after a load): a wait for room in the command buffer could end on a
+  wake-up meant for an earlier wait. It now also waits for its own marker. Not tried in Spider-Man 2 beyond building.
+
+- **The game no longer quits at start when its hard disk file cannot be opened** (mc3port issue 42): when another
+  program holds `Partition0.raw` (cloud sync of the Documents folder, an antivirus) or it is read-only, sm2port waits a
+  moment and then uses an empty one for that session. The log says which Windows error it was.
+- **A press of Start or Back no longer lost now and then** (mc3port issue 35): 0.2.3 covered quick taps, but a press a little
+  longer than the moment sm2port waits to tell it from Back+Start reached the game for a few milliseconds only, and
+  one let go while the game was busy could be over before it looked. The press now waits for the game to read
+  it, for up to a second.
+- **The keyboard works with a controller connected** (found in mc3port, issue 48): it was controller 1 only while no
+  controller was there, so a pad left plugged in made the keyboard do nothing. Keys and controller 1 now work
+  together; the mouse still steers the camera only without a controller.
+- **With a Steam Controller, Steam's own keys no longer reach the game** (found in mc3port, issue 61): Steam can turn that
+  controller into a keyboard for the desktop, so what you press could arrive twice. The keyboard's own keys work as
+  before. Not tried with the controller itself.
+- **Loud moments no longer make the music jump and the volume pump** (found in mc3port): when many effects play at
+  once they add up to several times full scale, and the one limiter on the whole mix took the music down with them
+  and brought it back over a fifth of a second. The effects now have a limiter of their own, and the songs, the
+  voices and the films' sound do not go through it. The loudest peaks of the effects are a little softer than
+  before, to leave the music room.
+- **A stray word in the GPU's commands no longer stops the game** (found in mc3port, issue 47, where the game stopped
+  with "GPU generated an error"; Spider-Man 2 has the same Direct3D code and no such report yet): the game stops with
+  that error when a software method of a kind it has no code for reaches it, which it never sends itself, so the
+  port's reading of the commands would have been out of step. Such a method is now skipped, and `sm2port.log` says where
+  the GPU was reading and the words around it. This is a safeguard, not a fix: the cause is not found yet. The same
+  words are now written when the commands are read out of step in another way (a call inside a call, a command the GPU
+  does not know, a jump outside the memory).
+- **Nothing disappears at the sides of the screen** (by Wastelander121, pull request 15): the game chooses what to draw for a 90-degree, 4:3 view, so with
+  a field of view above 100%, or the wider view, cars, people and props near the sides were left out. That choice
+  now follows the picture's real angle and shape.
+- **No dark lines in the sky** (issue 16): the ambient occlusion, one of the modern effects, darkened the edges of the
+  dome the game's sky is painted on, more so with a wide field of view. In Spider-Man 2 it was applied before the city
+  was drawn, so the streets and buildings never had it: it is gone from the settings, and the city looks the same.
+- **The missions' markers stay on their place** with the wider view or a field of view other than 100%: the game
+  places them for a 90-degree, 4:3 view, so they were drawn away from it (at 150%, in the sky). The arrow of one out
+  of the picture is near the picture's edge at any shape, and the minimap is no longer too narrow at 21:9.
+- **Crash after entering your name with the draw distance above 200% on the European disc in French, German and
+  Spanish** (reported on RecompLauncher): the longer list of near objects that 0.2.3 brought does not fit that disc's
+  build, so the game's own list of 750 still ran past its end. There the distance now stops at 200%. The same
+  crash, at the same instruction, was made on the World disc by leaving the list as that disc has it, and is gone with
+  the limit; not tried on that disc itself.
+- **No double speed at 120 fps on that same disc**: the game's step could not be set for 120 fps there, but the screen's
+  rate was raised all the same. It now plays at 60 fps.
+
 ## 0.2.3 (2026-12-02)
 
 ### Added

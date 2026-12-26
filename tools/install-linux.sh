@@ -14,7 +14,7 @@ command -v wine >/dev/null 2>&1 || { echo "wine not found: install Wine first (R
 echo "Using $(wine --version 2>/dev/null || echo 'a Wine that does not say its version')."
 
 mkdir -p "$dest" "$bin" "$apps"
-cp -f "$here/sm2.exe" "$here/sm2runtime.dll" "$here/sm2port.png" "$here/README.txt" "$here/README.md" \
+cp -f "$here/sm2.exe" "$here/sm2runtime.dll" "$here/d3dcompiler_47_microsoft.dll" "$here/sm2port.png" "$here/README.txt" "$here/README.md" \
     "$here/CHANGELOG.md" "$here/LICENSE" "$here/THIRD_PARTY.md" "$dest/"
 rm -rf "$dest/licenses" && cp -r "$here/licenses" "$dest/"
 # Settings, saves, log and shader cache next to sm2.exe (README.md, "Portable"): everything in one folder.

@@ -10,6 +10,7 @@ licences:
 | Recomp Achievements SDK, by Ripalda | `external/xport/third_party/rl_achievements` | Recomp Achievements License 1.0 (free for any game), see `external/xport/third_party/rl_achievements/LICENSE` |
 | rcheevos, by RetroAchievements.org | `external/xport/third_party/rl_achievements/third_party/rcheevos` | MIT, see its `LICENSE` |
 | cJSON, by Dave Gamble and cJSON contributors | `external/xport/third_party/rl_achievements/third_party/cjson` | MIT, see its `LICENSE` |
+| Microsoft D3DCompiler (`d3dcompiler_47.dll`), by Microsoft | copied from the Windows SDK (`Redist\D3D\x86`) into the packages as `d3dcompiler_47_microsoft.dll`, used only under Wine | redistributable under the Windows SDK licence terms |
 | Barlow Semi Condensed, by Jeremy Tribby (The Barlow Project Authors) | `third_party/fonts` | SIL Open Font License 1.1, see `third_party/fonts/OFL.txt` |
 | Launcher music, by SickSartori, generated for sm2port with ElevenLabs Music through Magnific | `res/launcher_music.mp3` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 

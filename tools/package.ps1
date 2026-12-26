@@ -51,6 +51,7 @@ if (-not $SkipBuild -and -not $From) {
     }
     if (-not (Test-Path build/pc-x86/CMakeCache.txt)) { & $cmake -S . -B build/pc-x86 -A Win32; if ($LASTEXITCODE) { throw "configure failed" } }
     & $cmake --build build/pc-x86 --config Release; if ($LASTEXITCODE) { throw "build failed" }
+    & "$PSScriptRoot/check_stack_alignment.ps1" build/pc-x86/Release/sm2runtime.dll
     & (Join-Path (Split-Path $cmake) ctest.exe) --test-dir build/pc-x86 -C Release --output-on-failure; if ($LASTEXITCODE) { throw "tests failed" }
 }
 
@@ -64,6 +65,16 @@ if ($From) {
 } else {
     New-Item -ItemType Directory -Force "$stage\licenses" | Out-Null
     Copy-Item build/pc-x86/Release/sm2.exe, build/pc-x86/Release/sm2runtime.dll, recomplauncher.json, README.md, CHANGELOG.md, LICENSE, THIRD_PARTY.md $stage
+    # Microsoft's shader compiler (Windows SDK, Redist\D3D, redistributable), under another name: sm2.exe uses it only
+    # under Wine, whose own compiler makes some shaders wrong (xport's renderer, choose_compiler; mc3port issue 49).
+    $compiler = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Redist\D3D\x86\d3dcompiler_47.dll"
+    if (-not (Test-Path $compiler)) { throw "not found: $compiler (Windows SDK)" }
+    Copy-Item $compiler "$stage\d3dcompiler_47_microsoft.dll"
+    # Compiled shaders, so that the first swing through a place compiles nothing while playing (xport's renderer,
+    # shipped_shader_file). Made again from play before a release: files of shaders no longer used are only space.
+    New-Item -ItemType Directory -Force "$stage\shader_cache" | Out-Null
+    Copy-Item shader_cache/*.cso "$stage\shader_cache"
+    Copy-Item skin_template "$stage\skin_template" -Recurse
     # README.txt: the short guide (what you need, first start, where the files are), with the version filled in and
     # Windows line endings, so that Notepad shows it properly.
     $readme = ((Get-Content tools/package_readme.txt -Raw).Replace("<version>", $version) -replace "`r?`n", "`r`n")
@@ -76,7 +87,9 @@ if ($From) {
     Copy-Item external/xport/third_party/rl_achievements/third_party/cjson/LICENSE "$stage\licenses\cjson-LICENSE.txt"
 }
 
-$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in ".iso", ".xbe", ".xiso", ".log", ".ini" }
+# The one .ini of ours: the skins' template.
+$template = Join-Path (Resolve-Path $stage) "skin_template\skin.ini"
+$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in ".iso", ".xbe", ".xiso", ".log", ".ini" -and $_.FullName -ne $template }
 if ($forbidden) { throw "not for the package: $($forbidden.Name -join ', ')" }
 
 if ($Sign) { Sign-File "$stage\sm2.exe", "$stage\sm2runtime.dll" }

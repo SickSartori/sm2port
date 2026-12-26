@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/xbe.h"
@@ -41,6 +42,7 @@
 #include "pc/keyboard_bindings.h"
 #include "pc/launcher_ui.h"
 #include "pc/log.h"
+#include "pc/nic.h"
 #include "pc/nv2a.h"
 #include "pc/other_saves.h"
 #include "pc/paths.h"
@@ -385,7 +387,8 @@ void map_kernel_image_header() {
 }
 
 // MCPX devices the port does not emulate. DirectSound is replaced (dsound_hle.cpp), but its hardware stays
-// mapped as plain memory for any leftover access; the network stack sees an adapter without a link.
+// mapped as plain memory for any leftover access. The network controller is nic.cpp's: with system_link off it is plain
+// memory too, and the network stack sees an adapter without a link.
 void map_audio_placeholder() {
     struct Region {
         uint32_t base;
@@ -394,8 +397,8 @@ void map_audio_placeholder() {
     constexpr Region kRegions[] = {
         {0xFE800000, 0x80000},  // APU
         {0xFEC00000, 0x1000},   // AC97
-        {0xFEF00000, 0x1000},   // network controller: the port is offline, the network stack only initialises
     };
+    nic_map_registers();
     for (const Region& region : kRegions) {
         if (!VirtualAlloc(reinterpret_cast<void*>(static_cast<uintptr_t>(region.base)), region.size,
                           MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
@@ -440,6 +443,11 @@ LONG WINAPI on_first_chance_exception(EXCEPTION_POINTERS* info) {
         info->ExceptionRecord->ExceptionInformation[1] == 0xFFFFFFFF &&
         emulate_privileged_instruction(info->ContextRecord)) {
         profile_privileged_instruction();
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2 &&
+        nic_handle_access_violation(info->ContextRecord,
+                                    static_cast<uint32_t>(info->ExceptionRecord->ExceptionInformation[1]))) {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2 &&
@@ -511,22 +519,25 @@ void log_host() {
         adapter->GetDesc1(&desc);
         LARGE_INTEGER driver{};
         adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);  // the user-mode driver's version
-        // The description's memory sizes are SIZE_T, so a 32-bit process sees large ones cut short (an 8 GB card
-        // showed 3072 MB). Such a card gets the budget of its own memory instead, which is 64-bit: what Windows lets
-        // a program use of it. Integrated graphics keep their dedicated size, since for them "their own memory" is
-        // the system memory they share.
-        uint64_t video_memory = desc.DedicatedVideoMemory;
-        Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter3;
-        DXGI_QUERY_VIDEO_MEMORY_INFO budget{};
-        if (video_memory >= (2ull << 30) && SUCCEEDED(adapter.As(&adapter3)) &&
-            SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &budget)) &&
-            budget.Budget > video_memory) {
-            video_memory = budget.Budget;
-        }
+        const uint64_t video_memory = desc.DedicatedVideoMemory;
         log_line("host: adapter %u: %ls, %llu MB video memory, driver %u.%u.%u.%u%s", i, desc.Description,
                  static_cast<unsigned long long>(video_memory >> 20), HIWORD(driver.HighPart), LOWORD(driver.HighPart),
                  HIWORD(driver.LowPart), LOWORD(driver.LowPart),
                  (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
+        // The description's memory sizes are SIZE_T, so a 32-bit process sees large ones cut short (an 8 GB card
+        // showed 3072 MB). Such a card also gets the budget of its own memory, which is 64-bit: what Windows lets a
+        // program use of it. Asked aside, since the question wakes a sleeping laptop GPU (1.7 s on an RTX A500).
+        Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter3;
+        if (video_memory >= (2ull << 30) && SUCCEEDED(adapter.As(&adapter3))) {
+            std::thread([adapter3, i, video_memory] {
+                DXGI_QUERY_VIDEO_MEMORY_INFO budget{};
+                if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &budget)) &&
+                    budget.Budget > video_memory) {
+                    log_line("host: adapter %u: %llu MB of its own memory for programs", i,
+                             static_cast<unsigned long long>(budget.Budget >> 20));
+                }
+            }).detach();
+        }
     }
 }
 
@@ -633,11 +644,24 @@ extern "C" __declspec(dllexport) __declspec(noreturn) void __cdecl sm2_run(void*
     const std::filesystem::path exe_directory = program_directory();
     // Restarted from the in-game menu: the old process first lets go of the log, the settings and the saves.
     wchar_t restart_from[16] = {};
-    if (GetEnvironmentVariableW(L"SM2_RESTART_FROM", restart_from, 16)) {
+    const bool restarted = GetEnvironmentVariableW(L"SM2_RESTART_FROM", restart_from, 16) != 0;
+    if (restarted) {
         SetEnvironmentVariableW(L"SM2_RESTART_FROM", nullptr);
         if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(std::wcstoul(restart_from, nullptr, 10)))) {
             WaitForSingleObject(old, 10000);
             CloseHandle(old);
+        }
+    }
+    {  // One game at a time per data folder: a second start shared the log, the settings and the saves with the first,
+       // and the two halved each other's frame rate. Kept open until the process ends; other folders are not affected.
+        const std::wstring name =
+            L"Local\\sm2port-" + std::to_wstring(std::hash<std::wstring>{}(data_directory().lexically_normal().wstring()));
+        CreateMutexW(nullptr, FALSE, name.c_str());
+        if (GetLastError() == ERROR_ALREADY_EXISTS && !restarted) {  // a restart waited for the old process above
+            if (!GetEnvironmentVariableW(L"SM2_NO_DIALOG", nullptr, 0)) {
+                MessageBoxW(nullptr, L"sm2port is already running.", L"sm2port", MB_OK | MB_ICONINFORMATION);
+            }
+            end_process(0);
         }
     }
     {  // 0.1.0 kept these in the data folder itself.

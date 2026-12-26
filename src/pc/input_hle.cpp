@@ -27,6 +27,7 @@
 #include "pc/game_pause.h"
 #include "pc/launcher_ui.h"
 #include "pc/log.h"
+#include "pc/menu_combo.h"
 #include "pc/mouse_stick.h"
 #include "pc/settings.h"
 
@@ -268,9 +269,10 @@ void mouse_look(XboxGamepad& pad) {
                                         : 1 / 30.0f;
     last = now;
     static ULONGLONG moved_at = 0;
-    if (dx || dy) moved_at = GetTickCount64();
+    static bool moved = false;
+    if (dx || dy) moved_at = GetTickCount64(), moved = true;
     const bool on = running && setting("mouse_look") != 0;
-    hle_mouse_holds_camera(on && GetTickCount64() - moved_at < setting("mouse_camera_hold") * 1000);
+    hle_mouse_holds_camera(on && mouse_holds_camera(moved, GetTickCount64() - moved_at, setting("mouse_camera_hold")));
     if (!on) return;
     // Full tilt at 650 counts a second, what 1500 stick units a count gave at 30 fps before (issues 3 and 4).
     const float gain = 32767.0f / (650.0f * seconds) * setting("mouse_sensitivity");
@@ -283,12 +285,22 @@ void mouse_look(XboxGamepad& pad) {
     if (dy) pad.thumb_ry = mouse_skip_dead_zone(pad.thumb_ry, dead_zone);
 }
 
-// Controller 1 without a pad: the keyboard and mouse (only while the game window is in front) and the test script.
-bool virtual_pad(XboxGamepad& pad) {
-    pad = {};
-    apply_script(pad, 0);
+// The keyboard on controller 1, only while the game window is in front: added to a pad's state when one is connected
+// (found in mc3port, issue 48: a connected pad, even one not used, made the keyboard do nothing).
+void add_keyboard(XboxGamepad& pad) {
     if (game_has_focus()) {
-        const auto down = [](PadInput input) { return key(bound_key(input)); };
+        // A Steam Controller read directly: Steam can turn it into keys too, and what the player presses would arrive
+        // twice (found in mc3port, issue 61; a guess, no such controller here to try). The keyboard's own keys stay.
+        const bool doubled = gamepad_doubled_by_steam();
+        const auto down = [doubled](PadInput input) {
+            const int bound = bound_key(input);
+            if (!key(bound)) return false;
+            if (!doubled || !key_sent(bound)) return true;
+            static bool logged = false;
+            if (!logged) log_line("input: keys sent by another program left out: Steam makes them from this controller");
+            logged = true;
+            return false;
+        };
         if (down(PadInput::kDpadUp)) pad.buttons |= kDpadUp;
         if (down(PadInput::kDpadDown)) pad.buttons |= kDpadDown;
         if (down(PadInput::kDpadLeft)) pad.buttons |= kDpadLeft;
@@ -318,6 +330,13 @@ bool virtual_pad(XboxGamepad& pad) {
         if (down(PadInput::kGrab)) pad.analog[kAnalogB] = pad.analog[kAnalogY] = 255;
         if (down(PadInput::kWebZip)) pad.analog[kAnalogLeftTrigger] = pad.analog[kAnalogRightTrigger] = 255;
     }
+}
+
+// Controller 1 without a pad: the keyboard, the mouse and the test script.
+bool virtual_pad(XboxGamepad& pad) {
+    pad = {};
+    apply_script(pad, 0);
+    add_keyboard(pad);
     return true;  // controller 1 is always there (the mouse is added in XInputGetState)
 }
 
@@ -359,48 +378,11 @@ XboxGamepad from_xinput(const XINPUT_GAMEPAD& in) {
     return pad;
 }
 
-// Back+Start opens the in-game menu; the game sees neither. The two are watched from every frame the port shows
-// (input_menu_combo_poll) as well as from the game's own polls, so a tap is seen whatever the game's pace: the menu
-// opens when both are down, or when one goes down within kComboMs of the other. Meanwhile the game gets neither
-// button for up to kComboMs after it went down; a lone tap reaches the game afterwards, held for kReplayMs: one poll
-// long was lost now and then, when the poll that got it was not the one the game's menus read (issue 35, a tap of Start
-// that did nothing). A longer hold reaches it as usual.
-constexpr ULONGLONG kComboMs = 150, kReplayMs = 80;
-struct Combo {
-    ULONGLONG back_at = 0, start_at = 0;  // when each went down (0: never)
-    bool back_down = false, start_down = false;
-    bool fired = false;                   // the menu was opened; until both are let go
-    ULONGLONG back_replay = 0, start_replay = 0;  // a lone tap is shown to the game until then (0: none)
-};
-Combo g_combo[kPorts];
+// Back+Start (menu_combo.h), per controller.
+MenuCombo g_combo[kPorts];
 
-void combo_track(uint32_t index, WORD buttons, ULONGLONG now) {
-    Combo& c = g_combo[index];
-    const bool back = (buttons & XINPUT_GAMEPAD_BACK) != 0, start = (buttons & XINPUT_GAMEPAD_START) != 0;
-    if (back && !c.back_down) c.back_at = now;
-    if (start && !c.start_down) c.start_at = now;
-    if (!back && c.back_down && !c.fired && now - c.back_at < kComboMs) c.back_replay = now + kReplayMs;
-    if (!start && c.start_down && !c.fired && now - c.start_at < kComboMs) c.start_replay = now + kReplayMs;
-    c.back_down = back;
-    c.start_down = start;
-    const bool back_recent = c.back_at != 0 && now - c.back_at < kComboMs;
-    const bool start_recent = c.start_at != 0 && now - c.start_at < kComboMs;
-    if (!c.fired && ((back && start) || (start && back_recent) || (back && start_recent))) {
-        c.fired = true;
-        c.back_replay = c.start_replay = 0;
-        game_menu_open();
-    }
-    if (c.fired && !back && !start) c.fired = false;
-}
-
-// What the game sees of Back and Start.
-WORD combo_filter(uint32_t index, WORD buttons, ULONGLONG now) {
-    Combo& c = g_combo[index];
-    if (c.fired || (c.back_down && now - c.back_at < kComboMs)) buttons &= ~XINPUT_GAMEPAD_BACK;
-    if (c.fired || (c.start_down && now - c.start_at < kComboMs)) buttons &= ~XINPUT_GAMEPAD_START;
-    if (now < c.back_replay && !c.back_down && !c.fired) buttons |= XINPUT_GAMEPAD_BACK;
-    if (now < c.start_replay && !c.start_down && !c.fired) buttons |= XINPUT_GAMEPAD_START;
-    return buttons;
+void track_combo(uint32_t index, WORD buttons, ULONGLONG now) {
+    if (combo_track(g_combo[index], buttons, now)) game_menu_open();
 }
 
 }  // namespace
@@ -413,7 +395,7 @@ void input_menu_combo_poll() {
     for (uint32_t i = 0; i < kPorts; ++i) {
         if (!g_host_connected[i]) continue;
         XINPUT_STATE state{};
-        if (g_xinput_get_state(i, &state) == ERROR_SUCCESS) combo_track(i, state.Gamepad.wButtons, now);
+        if (g_xinput_get_state(i, &state) == ERROR_SUCCESS) track_combo(i, state.Gamepad.wButtons, now);
     }
 }
 
@@ -430,6 +412,7 @@ bool read_host(uint32_t index, XboxGamepad& pad) {
         if (g_host_connected[index]) {
             pad = from_xinput(state.Gamepad);
             apply_script(pad, index);
+            if (index == 0) add_keyboard(pad);
             return true;
         }
     }
@@ -511,19 +494,32 @@ void __stdcall XInputClose(uint32_t handle) {
 }
 
 uint32_t __stdcall XInputGetState(uint32_t handle, XboxInputState* state) {
+    // Controller 1 is always there and read once a frame: the port's work for the frame, before taking the lock. It
+    // may run the game's own code that reads the controllers again (the costume change draws loading frames while
+    // its pack loads), which would wait for this lock forever.
+    bool first = false;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const Port* port = port_of(handle);
+        first = port && port->index == 0;
+    }
+    if (first) hle_frame();
     std::lock_guard<std::mutex> lock(g_mutex);
     Port* port = port_of(handle);
     XboxGamepad pad{};
-    if (port && port->index == 0) hle_frame();  // controller 1 is always there and read once a frame
     if (!port || !read_host(port->index, pad)) return kErrorDeviceNotConnected;
     // Only the game's own read takes the mouse's movement: the connection checks (host_mask) read controller 1 too,
     // and the movement they took was lost.
-    if (port->index == 0 && !g_host_connected[0]) mouse_look(pad);
+    // With a pad on controller 1 the mouse is not read: a camera it held would stay held for good.
+    if (port->index == 0) {
+        if (g_host_connected[0]) hle_mouse_holds_camera(false);
+        else mouse_look(pad);
+    }
     // The Back+Start combo, only on the read the game sees: host_mask's reads threw the replayed tap away.
     if (g_host_connected[port->index]) {
         const ULONGLONG now = GetTickCount64();
-        combo_track(port->index, pad.buttons, now);
-        pad.buttons = combo_filter(port->index, pad.buttons, now);
+        track_combo(port->index, pad.buttons, now);
+        pad.buttons = combo_filter(g_combo[port->index], pad.buttons, now);
     }
     if (std::memcmp(&pad, &port->last, sizeof(pad)) != 0) {
         port->last = pad;
@@ -617,6 +613,7 @@ void install_input_hle(const Xbe& xbe) {
 
 // The keys down, from the game window's messages (input_note_window_message).
 std::atomic<bool> g_down[256];
+std::atomic<bool> g_sent[256];  // key_sent
 
 void set_down(int virtual_key, bool down) {
     if (virtual_key > 0 && virtual_key < 256) g_down[virtual_key] = down;
@@ -643,7 +640,12 @@ void input_note_window_message(void* window, unsigned message, uintptr_t wparam,
     switch (message) {
         case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: {
             const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-            set_down(key_from_message(wparam, lparam), down);
+            const int pressed = key_from_message(wparam, lparam);
+            INPUT_MESSAGE_SOURCE source{};
+            if (pressed > 0 && pressed < 256) {
+                g_sent[pressed] = down && GetCurrentInputMessageSource(&source) && source.originId == IMO_INJECTED;
+            }
+            set_down(pressed, down);
             // Shift, Ctrl and Alt are also asked for without a side.
             g_down[VK_SHIFT] = g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
             g_down[VK_CONTROL] = g_down[VK_LCONTROL] || g_down[VK_RCONTROL];
@@ -676,5 +678,6 @@ void input_note_window_message(void* window, unsigned message, uintptr_t wparam,
 }
 
 bool key_down(int virtual_key) { return virtual_key > 0 && virtual_key < 256 && g_down[virtual_key]; }
+bool key_sent(int virtual_key) { return virtual_key > 0 && virtual_key < 256 && g_sent[virtual_key]; }
 
 }  // namespace xport::pc

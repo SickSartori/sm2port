@@ -34,6 +34,7 @@
 #include "pc/paths.h"
 #include "pc/physical_memory.h"
 #include "pc/settings.h"
+#include "pc/hle_patches.h"
 
 namespace xport::pc {
 
@@ -516,6 +517,51 @@ NTSTATUS open_disc(const Location& location, uint32_t disposition, uint32_t opti
     return kStatusSuccess;
 }
 
+// A raw partition (Partition0 holds XAPI's cache database) can be held by another program, for a moment or for good:
+// cloud sync with the data folder in OneDrive, an antivirus; or be read-only. The game quits if it does not open
+// (mc3port issue 42). So: share everything, wait a little, and else use an empty one in the temporary folder, which
+// the game fills in as on a first start.
+HANDLE open_raw_partition(const fs::path& raw, uint32_t partition) {
+    const auto open = [](const fs::path& path) {
+        return CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    };
+    // The partitions given up on: the rest of the session stays on the spare, never half on each file.
+    static std::atomic<uint32_t> spared{0};
+    const uint32_t bit = 1u << (partition & 31);
+    const std::string name = raw.filename().string();
+    std::error_code ignored;
+    const fs::path spare = fs::temp_directory_path(ignored) /
+                           ("sm2port-" + std::to_string(GetCurrentProcessId()) + "-" + name);
+    DWORD error = ERROR_SUCCESS;  // the game only gets "access denied", the log says which it was
+    if (!(spared & bit)) {
+        HANDLE handle = open(raw);
+        if (handle != INVALID_HANDLE_VALUE) return handle;
+        error = GetLastError();
+        for (int attempt = 0; attempt < 30 && handle == INVALID_HANDLE_VALUE; ++attempt) {
+            Sleep(100);
+            handle = open(raw);
+        }
+        if (handle != INVALID_HANDLE_VALUE) {
+            log_line("files: %s was busy (Windows error %lu), opened after waiting", name.c_str(), error);
+            return handle;
+        }
+        spared |= bit;
+        log_line("files: cannot open %s (Windows error %lu): using an empty one in the temporary folder",
+                 name.c_str(), error);
+    } else {
+        log_line("files: %s: the one in the temporary folder again", name.c_str());
+    }
+    const HANDLE handle = open(spare);
+    if (handle == INVALID_HANDLE_VALUE) {
+        if (error == ERROR_SUCCESS) error = GetLastError();
+        log_line("files: no spare %s either (Windows error %lu)", name.c_str(), GetLastError());
+        SetLastError(error);
+    }
+    return handle;
+}
+
 NTSTATUS open_host(const Location& location, uint32_t access, uint32_t disposition, uint32_t options, FileObject& file,
                    uint32_t* information) {
     file.host_path = host_path_of(location);
@@ -523,8 +569,7 @@ NTSTATUS open_host(const Location& location, uint32_t access, uint32_t dispositi
         // Raw sector access to a partition (Partition0 is the whole disk: XAPI keeps its cache partition
         // database there). Backed by a sparse file; never-written sectors read as zeros.
         const fs::path raw = g_host_root / ("Partition" + std::to_string(location.partition) + ".raw");
-        file.host = CreateFileW(raw.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        file.host = open_raw_partition(raw, location.partition);
         if (file.host == INVALID_HANDLE_VALUE) return status_from_win32(GetLastError());
         file.kind = FileObject::Kind::Volume;
         *information = kInfoOpened;
@@ -624,6 +669,60 @@ NTSTATUS __stdcall NtOpenFile(uint32_t* file_handle, uint32_t desired_access, co
                         open_options);
 }
 
+namespace {
+
+// The packs of AMALGA_XB.PAK the game reads, for setting hero_skin (hle_pack_loaded); with SM2_TRACE_PACKS=1 also in
+// the log. The archive starts with a table of its packs, from 0x30, 0x38 bytes each: {name[32], offset from 0x8800,
+// size, ...}; every pack starts with the archive's own header. A read that takes a pack's first bytes reads that pack.
+struct PackEntry {
+    std::string name;
+    uint64_t begin = 0;
+    uint64_t size = 0;
+};
+
+void note_pack_reads(const XdvdfsImage::Entry& entry, const std::string& path, uint64_t offset, uint32_t length) {
+    static const bool trace = [] {
+        wchar_t value[4] = {};
+        return GetEnvironmentVariableW(L"SM2_TRACE_PACKS", value, 4) && value[0] == L'1';
+    }();
+    constexpr char kArchive[] = "amalga_xb.pak";
+    constexpr size_t kArchiveLength = sizeof(kArchive) - 1;
+    if (!length || path.size() < kArchiveLength ||
+        _stricmp(path.c_str() + path.size() - kArchiveLength, kArchive) != 0) {
+        return;
+    }
+    static std::vector<PackEntry> packs;
+    static std::once_flag once;
+    std::call_once(once, [&] {
+        constexpr size_t kBase = 0x8800;
+        std::vector<uint8_t> head(kBase);
+        if (g_disc->read(entry, 0, head.data(), head.size()) != head.size()) {
+            log_line("pak: the table of %s could not be read", path.c_str());
+            return;
+        }
+        for (size_t at = 0x30; at + 0x38 <= head.size(); at += 0x38) {
+            const char* name = reinterpret_cast<const char*>(&head[at]);
+            const size_t n = strnlen(name, 32);
+            if (n == 0 || n == 32) break;
+            bool valid = true;
+            for (size_t i = 0; i < n; ++i) valid = valid && (std::isalnum(static_cast<unsigned char>(name[i])) || name[i] == '_');
+            if (!valid) break;
+            uint32_t fields[2];
+            std::memcpy(fields, &head[at + 32], sizeof(fields));
+            if (fields[1] < 0x800) continue;  // the table's last entries are not packs
+            packs.push_back({std::string(name, n), kBase + fields[0], fields[1]});
+        }
+        if (trace) log_line("pak: %u packs in %s", static_cast<unsigned>(packs.size()), path.c_str());
+    });
+    for (const PackEntry& pack : packs) {
+        if (pack.begin < offset || pack.begin >= offset + length) continue;
+        if (trace) log_line("pak: %s (%u KB)", pack.name.c_str(), static_cast<unsigned>(pack.size / 1024));
+        hle_pack_loaded(pack.name.c_str());
+    }
+}
+
+}  // namespace
+
 NTSTATUS __stdcall NtReadFile(uint32_t handle, uint32_t event, uint32_t apc_routine, uint32_t apc_context,
                               XIoStatusBlock* io_status, void* buffer, uint32_t length, const int64_t* byte_offset) {
     ProfileScope scope(ProfileTime::file_reads);
@@ -640,6 +739,7 @@ NTSTATUS __stdcall NtReadFile(uint32_t handle, uint32_t event, uint32_t apc_rout
             status = kStatusEndOfFile;
         } else {
             read = static_cast<uint32_t>(g_disc->read(file->disc_entry, offset, buffer, length));
+            note_pack_reads(file->disc_entry, file->location.xbox_path, offset, read);
             if (read == 0 && length) {
                 status = kStatusUnsuccessful;
                 // The game goes on with whatever the buffer held, so a damaged or incomplete image shows only as a

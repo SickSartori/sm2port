@@ -16,6 +16,8 @@
 #include <thread>
 #include <vector>
 
+#include "pc/audio_3d.h"
+#include "pc/audio_limiter.h"
 #include "pc/game_pause.h"
 #include "pc/handles.h"
 #include "pc/kernel_internal.h"
@@ -40,6 +42,18 @@ constexpr uint32_t kPacketFlushed = 0x80004004;
 std::mutex g_mutex;
 std::vector<Voice*> g_voices;
 std::vector<CompletedPacket> g_completed;
+Listener3d g_listener;
+
+// Every voice of this mixer (create_voice): xport's, and where its sound is.
+struct PlacedVoice : Voice {
+    Source3d source;
+};
+
+// Sent to the bins of DirectSound's 3D voices (6 to 9, from which the game's lists start): the game does it with the
+// sounds it places, the cars above all, and sends the others to the plain left and right.
+bool is_positioned(const Voice& voice) { return voice.mix_bin_count > 0 && voice.mix_bins[0] == 6; }
+
+Heard3d hear(const Voice& voice) { return hear(static_cast<const PlacedVoice&>(voice).source, g_listener); }
 
 // Activity since the last report, to confirm in the log that sound actually reaches the device.
 struct MixStatistics {
@@ -48,65 +62,15 @@ struct MixStatistics {
     float peak = 0;
     uint32_t most_voices = 0;
     uint32_t completed_packets = 0;
-    uint32_t limited_samples = 0;  // frames the limiter turned down
+    uint32_t limited_samples = 0;  // frames the final limiter turned down: the music went down with them
+    uint32_t limited_effects = 0;  // frames the effects' own limiter turned down
     uint32_t underruns = 0;        // times XAudio2 ran out of chunks: a gap in the sound
     float longest_lock_wait = 0;   // ms mix() waited for the voices' lock held by game code
 };
 MixStatistics g_statistics;
 
-// Look-ahead limiter. The mix of many voices often goes past full scale while driving; clipping each sample (even
-// softly) bends the waveform and sounds harsh. Instead the output is delayed by kLookAhead frames, and the gain
-// comes down smoothly over that time to just what the coming peak needs, then recovers over kRelease: only the
-// level moves, the waveform stays intact. Output thread only.
-class Limiter {
-public:
-    Limiter() {
-        std::fill(std::begin(required_), std::end(required_), 1.0f);
-        std::fill(std::begin(window_), std::end(window_), 1.0f);
-    }
-
-    // Returns how many frames were turned down.
-    uint32_t process(float* samples, uint32_t frames) {
-        uint32_t limited = 0;
-        for (uint32_t n = 0; n < frames; ++n) {
-            float* frame = samples + n * 2;
-            // The gain this frame needs to stay under the ceiling, and the lowest one over the last kWindow frames
-            // (this one back to the one about to go out).
-            const float magnitude = std::max(std::abs(frame[0]), std::abs(frame[1]));
-            required_[cursor_] = magnitude > kCeiling ? kCeiling / magnitude : 1.0f;
-            float lowest = 1.0f;
-            for (const float gain : required_) lowest = std::min(lowest, gain);
-            // A moving average of those minimums: each of them covers the outgoing frame, so the average never asks
-            // for more than that frame allows, and it has no steps.
-            sum_ += lowest - window_[cursor_];
-            window_[cursor_] = lowest;
-            cursor_ = (cursor_ + 1) % kWindow;
-            const float attack = static_cast<float>(sum_ / kWindow);
-            gain_ = attack < gain_ ? attack : std::min(attack, gain_ + (1.0f - gain_) * kRelease);
-            // Out goes the frame from kLookAhead frames ago.
-            float* delayed = delay_[delay_cursor_];
-            const float left = delayed[0], right = delayed[1];
-            delayed[0] = frame[0];
-            delayed[1] = frame[1];
-            delay_cursor_ = (delay_cursor_ + 1) % kLookAhead;
-            frame[0] = std::clamp(left * gain_, -1.0f, 1.0f);
-            frame[1] = std::clamp(right * gain_, -1.0f, 1.0f);
-            if (gain_ < 0.99f) ++limited;
-        }
-        return limited;
-    }
-
-private:
-    static constexpr uint32_t kLookAhead = kOutputRate / 500;  // 2 ms
-    static constexpr uint32_t kWindow = kLookAhead + 1;
-    static constexpr float kCeiling = 0.9f;
-    static inline const float kRelease = 1.0f - std::exp(-1.0f / (0.15f * kOutputRate));  // 150 ms
-    float required_[kWindow], window_[kWindow], delay_[kLookAhead][2] = {};
-    double sum_ = kWindow;  // double: a running sum in float would drift over hours
-    float gain_ = 1;
-    uint32_t cursor_ = 0, delay_cursor_ = 0;
-};
-Limiter g_limiter;
+LimitedBuses g_buses;
+std::array<float, kFramesPerChunk * 2> g_effects;  // the effects bus of the chunk being mixed
 
 // --- Xbox ADPCM (IMA ADPCM, 36-byte blocks per channel, 64 samples per block) ---
 
@@ -193,6 +157,20 @@ float decibels_to_gain(int32_t hundredths) {
 void channel_gains(const Voice& voice, float gains[2][2]) {
     std::memset(gains, 0, sizeof(float) * 4);
     const uint32_t channels = std::clamp<uint32_t>(voice.format.channels, 1, 2);
+    if (is_positioned(voice)) {
+        // The library sets the bins' volumes itself from the sound's place, and the game leaves the distance to it: the
+        // volume it sets is the same from 30 metres to 9. Twice a flat sound's level: DirectSound takes 6 dB off the
+        // flat ones by default (their headroom, left out here for all) and nothing off the 3D ones (0x439A9F in the
+        // World build).
+        constexpr float kNoHeadroom = 2;
+        const Heard3d heard = hear(voice);
+        const float gain = kNoHeadroom * decibels_to_gain(voice.volume) / static_cast<float>(channels);
+        for (uint32_t channel = 0; channel < channels; ++channel) {
+            gains[channel][0] = gain * heard.left;
+            gains[channel][1] = gain * heard.right;
+        }
+        return;
+    }
     if (voice.mix_bin_count == 0) {
         const float gain = decibels_to_gain(voice.volume);
         if (channels == 1) {
@@ -217,7 +195,10 @@ void channel_gains(const Voice& voice, float gains[2][2]) {
     }
 }
 
-double step_for(const Voice& voice) { return std::pow(2.0, voice.pitch / 4096.0); }
+double step_for(const Voice& voice) {
+    const int32_t shift = is_positioned(voice) ? hear(voice).pitch : 0;
+    return std::pow(2.0, (voice.pitch + shift) / 4096.0);
+}
 
 // One output frame of the voice's DLS2 low-pass (Chamberlin state-variable filter) on one source channel.
 float filtered(Voice& voice, uint32_t channel, float sample) {
@@ -283,11 +264,11 @@ void finish_release(Voice& voice) {
     voice.envelope_stage = EnvelopeStage::kOff;
     voice.envelope_level = 1;
     voice.playing = false;
-    if (!voice.is_stream) return;
-    // A flushed stream is no longer paused: the game stops a sound channel (state 7) and frees it only once its stream
-    // is neither playing nor paused (0x38C630 in the World build). Still paused, the music stopped under the pause menu
+    // No longer paused either: the game stops a sound channel (state 7) and frees it only once its stream or buffer is
+    // neither playing nor paused (0x38C630 in the World build). Still paused, the music stopped under the pause menu
     // kept its channel for ever and never came back.
     voice.paused = false;
+    if (!voice.is_stream) return;
     voice.end_of_stream = false;
     voice.stream_fed = false;
     voice.stopped_by_flush = true;
@@ -439,7 +420,10 @@ void mix_stream_voice(Voice& voice, float* out, uint32_t frames) {
 }
 
 void mix(float* out, uint32_t frames) {
+    frames = std::min(frames, kFramesPerChunk);
     std::memset(out, 0, frames * 2 * sizeof(float));
+    float* const effects = g_effects.data();
+    std::memset(effects, 0, frames * 2 * sizeof(float));
     const auto before_lock = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(g_mutex);
     g_statistics.longest_lock_wait = std::max(
@@ -461,17 +445,22 @@ void mix(float* out, uint32_t frames) {
             mix_stream_voice(*voice, out, frames);
         } else if (voice->playing) {
             ++active, ++voice->active_chunks;
-            mix_buffer_voice(*voice, out, frames);
+            mix_buffer_voice(*voice, is_effects_voice(*voice) ? effects : out, frames);
         }
         if (voice->envelope_stage == EnvelopeStage::kDone) finish_release(*voice);
     }
-    // Master level (the Xbox keeps headroom too), then the look-ahead limiter (Limiter) for the moments when many
-    // voices add up past full scale.
+    // Master level (the Xbox keeps headroom too), then the effects' limiter on their own, then both added and the
+    // last limiter (LimitedBuses) for the moments when a loud effect and a loud music peak fall together.
     // 0.3 at full volume: at 0.4 the limiter was turning the sound down three quarters of the time while driving.
     // Read every chunk: the in-game menu changes it.
     const float master_gain = 0.3f * std::clamp(setting("volume"), 0.0f, 100.0f) / 100.0f;
-    for (uint32_t i = 0; i < frames * 2; ++i) out[i] *= master_gain;
-    g_statistics.limited_samples += g_limiter.process(out, frames);
+    for (uint32_t i = 0; i < frames * 2; ++i) {
+        out[i] *= master_gain;
+        effects[i] *= master_gain;
+    }
+    const LimitedBuses::Turned turned = g_buses.combine(out, effects, frames);
+    g_statistics.limited_effects += turned.effects;
+    g_statistics.limited_samples += turned.mix;
     float peak = 0;
     for (uint32_t i = 0; i < frames * 2; ++i) peak = std::max(peak, std::abs(out[i]));
     MixStatistics& statistics = g_statistics;
@@ -480,10 +469,11 @@ void mix(float* out, uint32_t frames) {
     statistics.peak = std::max(statistics.peak, peak);
     statistics.most_voices = std::max(statistics.most_voices, active);
     if (statistics.chunks == 1000) {  // every 10 s
-        log_line("audio: last 10 s: %u%% audible, peak %.2f, %u frames turned down, up to %u voices, %u stream packets "
-                 "completed, %zu voices, %u gaps, lock waited up to %.1f ms",
-                 statistics.audible_chunks / 10, statistics.peak, statistics.limited_samples, statistics.most_voices,
-                 statistics.completed_packets, g_voices.size(), statistics.underruns, statistics.longest_lock_wait);
+        log_line("audio: last 10 s: %u%% audible, peak %.2f, %u frames turned down (%u of the effects alone), up to %u "
+                 "voices, %u stream packets completed, %zu voices, %u gaps, lock waited up to %.1f ms",
+                 statistics.audible_chunks / 10, statistics.peak, statistics.limited_samples, statistics.limited_effects,
+                 statistics.most_voices, statistics.completed_packets, g_voices.size(), statistics.underruns,
+                 statistics.longest_lock_wait);
         statistics = MixStatistics{};
         // SM2_AUDIO_VOICES=1: which voices are playing and how loud (for overlaps).
         static const bool list_voices = GetEnvironmentVariableA("SM2_AUDIO_VOICES", nullptr, 0) != 0;
@@ -597,13 +587,26 @@ void output_thread(HANDLE ready, bool* ok) {
     *ok = SUCCEEDED(hr);
     if (!*ok) log_line("audio: XAudio2 initialisation failed (%08lX), the game will be silent", hr);
     SetEvent(ready);
-    if (!*ok) return;
+    if (!*ok) {
+        // No device (none plugged in, or all disabled): the voices still move on in time, into nothing. Without the
+        // mix a stream's packets were never played, and XACT could wait for them for good (mc3port froze at a race).
+        std::array<float, kFramesPerChunk * 2> chunk;
+        auto due = std::chrono::steady_clock::now();
+        for (;;) {
+            if (!game_paused()) mix(chunk.data(), kFramesPerChunk);
+            due += std::chrono::milliseconds(kFramesPerChunk * 1000 / kOutputRate);
+            std::this_thread::sleep_until(due);
+        }
+    }
     log_line("audio: XAudio2 output, stereo %u Hz, %u ms chunks", kOutputRate, kFramesPerChunk * 1000 / kOutputRate);
 
     std::vector<std::array<float, kFramesPerChunk * 2>> ring(kChunkRing);
     uint32_t next = 0;
     WavDump dump;
     bool primed = false;
+    std::array<float, kFramesPerChunk * 2> nothing;
+    constexpr uint32_t kPatience = 25;  // waits in a row, half a second
+    uint32_t unanswered = 0;
     for (;;) {
         XAUDIO2_VOICE_STATE state;
         source->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
@@ -624,13 +627,23 @@ void output_thread(HANDLE ready, bool* ok) {
             source->SubmitSourceBuffer(&buffer);
             ++state.BuffersQueued;
         }
-        WaitForSingleObject(chunk_done, 20);
+        if (WaitForSingleObject(chunk_done, 20) == WAIT_OBJECT_0) {
+            if (unanswered >= kPatience) log_line("audio: the output device plays again");
+            unanswered = 0;
+            continue;
+        }
+        // The device is there and takes nothing (its driver restarted, or it changed state): the voices move on all the same,
+        // 20 ms a wait, as with no device above.
+        if (++unanswered < kPatience) continue;
+        if (unanswered == kPatience) log_line("audio: the output device takes no sound, the game goes on without");
+        for (int chunk = 0; chunk < 2 && !game_paused(); ++chunk) mix(nothing.data(), kFramesPerChunk);
     }
 }
 
 }  // namespace
 
 std::mutex& audio_lock() { return g_mutex; }
+Listener3d& audio_listener() { return g_listener; }
 
 void trace_voice(const Voice& voice, const char* what, uint32_t flags) {
     static const bool enabled = GetEnvironmentVariableA("SM2_AUDIO_TRACE", nullptr, 0) != 0;
@@ -671,8 +684,10 @@ bool start_audio_output() {
     return ok;
 }
 
+Source3d& source_of(Voice& voice) { return static_cast<PlacedVoice&>(voice).source; }
+
 Voice* create_voice(bool is_stream) {
-    auto* voice = new Voice();
+    auto* voice = new PlacedVoice();
     voice->is_stream = is_stream;
     g_voices.push_back(voice);
     return voice;
@@ -680,7 +695,7 @@ Voice* create_voice(bool is_stream) {
 
 void destroy_voice(Voice* voice) {
     g_voices.erase(std::remove(g_voices.begin(), g_voices.end(), voice), g_voices.end());
-    delete voice;
+    delete static_cast<PlacedVoice*>(voice);
 }
 
 void start_envelope(Voice& voice) {

@@ -16,6 +16,7 @@
 
 #include "pc/achievements.h"
 #include "pc/game_pause.h"
+#include "pc/hle_patches.h"
 #include "pc/input_hle.h"
 #include "pc/kernel_internal.h"
 #include "pc/log.h"
@@ -26,6 +27,7 @@
 #include "pc/physical_memory.h"
 #include "pc/profile.h"
 #include "pc/settings.h"
+#include "pc/software_method.h"
 
 namespace xport::pc {
 namespace {
@@ -206,6 +208,7 @@ struct PushBufferState {
     uint32_t decoded = 0;
     uint32_t subroutine_return = 0;
     bool subroutine_active = false;
+    uint32_t at = 0;  // where the word is that the slow path hands to execute_method (for the log of a bad trap)
     uint32_t method = 0;
     uint32_t subchannel = 0;
     uint32_t method_count = 0;
@@ -511,10 +514,88 @@ void log_recent_traps() {
     }
 }
 
+// The command headers the GPU thread decoded last (the slow path of run_push_buffer only: the words of a method's
+// data are not kept), for the log of a software method the game does not know.
+struct ControlWord {
+    uint32_t address, word;
+};
+constexpr uint32_t kControlWords = 32;
+ControlWord g_control_words[kControlWords] = {};
+uint32_t g_control_count = 0;  // GPU thread only, like g_push
+
+void log_push_words(const char* label, uint32_t first, uint32_t count) {
+    for (uint32_t done = 0; done < count; done += 8) {
+        char line[160];
+        int length = snprintf(line, sizeof(line), "nv2a:   %s %08X:", label, first + done * 4);
+        for (uint32_t i = done; i < std::min(count, done + 8); ++i) {
+            const uint8_t* pointer = physical_pointer(first + i * 4);
+            length += pointer ? snprintf(line + length, sizeof(line) - length, " %08X",
+                                         *reinterpret_cast<const uint32_t*>(pointer))
+                              : snprintf(line + length, sizeof(line) - length, " --------");
+        }
+        log_line("%s", line);
+    }
+}
+
+// A NOP whose argument has a kind the game's handler has no code for: Direct3D never sends one, so the stream was read
+// out of step (a stale word of the ring, a header taken for data). The game would answer "GPU generated an error!" and
+// stop at an int3 (mc3port's issue 47); here the word is skipped, and the log tells where the GPU was. The first two
+// in full.
+void log_push_context(uint32_t at);
+
+void log_unknown_software_method(uint32_t subchannel, uint32_t argument) {
+    static uint32_t skipped = 0;
+    ++skipped;
+    const uint32_t at = g_push.at;
+    if (skipped > 12) {
+        if ((skipped & (skipped - 1)) == 0) log_line("nv2a: %u software methods of an unknown kind skipped so far", skipped);
+        return;
+    }
+    log_line("nv2a: software method NOP(%08X) on subchannel %u at %08X is of kind %u, which the game's handler has no "
+             "code for (it would stop with 'GPU generated an error'): skipped (%u)",
+             argument, subchannel, at, argument & 0x1F, skipped);
+    if (skipped > 2) return;
+    log_push_context(at);
+}
+
+// Where the GPU thread was reading, for a word read out of step: the state, the last headers and the words round `at`.
+void log_push_context(uint32_t at) {
+    log_line("nv2a:   GPU thread read up to %08X, GET shown to the game %08X, PUT %08X; command in progress: method "
+             "%04X, %u words left",
+             g_push.decoded, g_push.get.load(), reg(kUserDmaPut), g_push.method, g_push.method_count);
+    std::string headers;
+    for (uint32_t i = std::min(g_control_count, kControlWords); i > 0; --i) {
+        const ControlWord& c = g_control_words[(g_control_count - i) % kControlWords];
+        char item[24];
+        snprintf(item, sizeof(item), " %08X:%08X", c.address, c.word);
+        headers += item;
+    }
+    log_line("nv2a:   the last headers (address:word):%s", headers.c_str());
+    log_push_words("before", at - 24 * 4, 24);
+    log_push_words("from  ", at, 9);
+}
+
+// Whether to raise the trap: the game's own table of software methods says it has code for the argument's kind. Read
+// once, from the game's image; a Direct3D library with another table is not judged (as before this check).
+bool software_method_has_code(uint32_t argument) {
+    static const uint32_t* table = []() -> const uint32_t* {
+        const auto* game = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(kSoftwareMethodTable));
+        if (software_method_table_is_known(game)) {
+            log_line("nv2a: software methods are checked against the game's table at %08X", kSoftwareMethodTable);
+            return game;
+        }
+        log_line("nv2a: the game's table of software methods (%08X) is not the known one: they are not checked",
+                 kSoftwareMethodTable);
+        return nullptr;
+    }();
+    return !table || software_method_known(argument, table, kSoftwareMethodError);
+}
+
 // NO_OPERATION with an argument is the driver's software method: the GPU stops and interrupts the CPU, whose
 // handler reads the trapped method and data, does the work (callbacks, fences) and acknowledges by clearing the
 // interrupt.
 void trap_software_method(uint32_t subchannel, uint32_t method, uint32_t argument) {
+    if (!software_method_has_code(argument)) return log_unknown_software_method(subchannel, argument);
     TrapRecord& record = g_traps[g_trap_count % 16];
     record = {method, argument, g_push.get.load(), GetTickCount64(), 0};
     ++g_trap_count;
@@ -719,6 +800,14 @@ void execute_method(uint32_t subchannel, uint32_t method, uint32_t argument) {
     }
 }
 
+// The push buffer read out of step (a nested call, an unknown command, GET outside RAM; found in mc3port, issue 47):
+// what the GPU thread had read before, for the first few, to find what put it out of step.
+void log_push_desync(uint32_t at) {
+    static uint32_t logged = 0;
+    if (++logged > 3) return;
+    log_push_context(at);
+}
+
 // Runs the push buffer from GET to PUT. The channel's push buffer DMA object starts at physical 0, so GET and
 // PUT are physical addresses; the driver leaves a jump to the real buffer at address 0.
 void run_push_buffer(uint32_t put) {
@@ -732,14 +821,18 @@ void run_push_buffer(uint32_t put) {
         const uint8_t* pointer = physical_pointer(get);
         if (!pointer) {
             log_line("nv2a: push buffer GET %08X outside RAM, skipping to PUT %08X", get, put);
+            log_push_desync(g_control_count ? g_control_words[(g_control_count - 1) % kControlWords].address : get);
             get = put;
             break;
         }
+        // How many words of the current method can be taken at once. PUT behind GET means that the game has gone back to
+        // the start of its buffer: it does not split a method there (a jump follows its last word), so all of them are
+        // written. Word by word, as this stretch was read before, cost the GPU thread about 10% of its time in a race.
+        const uint32_t ready = put > get ? std::min(s.method_count, (put - get) / 4) : s.method_count;
         // Two thirds of the words are indices and inline vertices of one method: taken as a block, not word by word.
         if (s.method_count > 1 && s.non_increasing && (s.method == kInlineArray || s.method == kArrayElement16) &&
-            g_subchannel_class[s.subchannel & 7] == kClassKelvin && !g_collect_statistics && g_trace_budget <= 0 &&
-            put > get) {
-            const uint32_t count = std::min(s.method_count, (put - get) / 4);
+            g_subchannel_class[s.subchannel & 7] == kClassKelvin && !g_collect_statistics && g_trace_budget <= 0) {
+            const uint32_t count = ready;
             if (count && physical_pointer(get + count * 4 - 1)) {
                 wait_for_pgraph_access();
                 const auto* words = reinterpret_cast<const uint32_t*>(pointer);
@@ -754,9 +847,9 @@ void run_push_buffer(uint32_t put) {
         // kelvin_method, the checks above made once for the run and not for every word. The methods execute_method
         // answers itself (flips, semaphores, below 0x180) and those Kelvin does not know end the block: the word
         // path below takes them.
-        if (s.method_count && put > get && g_subchannel_class[s.subchannel & 7] == kClassKelvin &&
+        if (s.method_count && g_subchannel_class[s.subchannel & 7] == kClassKelvin &&
             !g_collect_statistics && g_trace_budget <= 0) {
-            const uint32_t count = std::min(s.method_count, (put - get) / 4);
+            const uint32_t count = ready;
             if (count && physical_pointer(get + count * 4 - 1)) {
                 const auto* words = reinterpret_cast<const uint32_t*>(pointer);
                 const uint32_t step = s.non_increasing ? 0 : 4;
@@ -781,11 +874,13 @@ void run_push_buffer(uint32_t put) {
         get += 4;
 
         if (s.method_count) {
+            s.at = get - 4;
             execute_method(s.subchannel, s.method, word);
             if (!s.non_increasing) s.method += 4;
             --s.method_count;
             continue;
         }
+        g_control_words[g_control_count++ % kControlWords] = {get - 4, word};
         if (g_trace_budget > 0 && g_frames >= g_trace_after_frame && (word & 3)) {
             log_line("nv2a: %08X: control %08X", get - 4, word);
         }
@@ -794,7 +889,10 @@ void run_push_buffer(uint32_t put) {
         } else if ((word & 3) == 1) {  // jump
             get = word & 0xFFFFFFFC;
         } else if ((word & 3) == 2) {  // call
-            if (s.subroutine_active) log_line("nv2a: nested push buffer call at %08X", get - 4);
+            if (s.subroutine_active) {
+                log_line("nv2a: nested push buffer call at %08X (the first returns to %08X)", get - 4, s.subroutine_return);
+                log_push_desync(get - 4);
+            }
             s.subroutine_return = get;
             s.subroutine_active = true;
             get = word & 0xFFFFFFFC;
@@ -808,6 +906,7 @@ void run_push_buffer(uint32_t put) {
             s.non_increasing = (word & 0x40000000) != 0;
         } else {
             log_line("nv2a: unknown push buffer command %08X at %08X", word, get - 4);
+            log_push_desync(get - 4);
         }
         s.decoded = get;
         renderer_progress(get);
@@ -891,6 +990,52 @@ void gpu_thread() {
 // Read by the menus' thread (nv2a_full_screen), changed only by the window thread.
 std::atomic<bool> g_full_screen{false};
 
+// Where the window was left (screen pixels; settings window_*), kept for the next start.
+bool g_sizing = false;  // inside the move and size loop of the window thread: saved when it ends
+
+// A rectangle the window can be shown at: on a monitor that is still connected (the one it covers most), and no
+// larger than that monitor's work area (the last size may be of a bigger screen). With `rescue`, a rectangle on none
+// goes to the primary.
+bool fit_to_monitor(RECT& r, bool rescue) {
+    HMONITOR monitor = MonitorFromRect(&r, rescue ? MONITOR_DEFAULTTOPRIMARY : MONITOR_DEFAULTTONULL);
+    MONITORINFO info{sizeof(MONITORINFO)};
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
+    const RECT& work = info.rcWork;
+    const LONG width = std::min<LONG>(r.right - r.left, work.right - work.left);
+    const LONG height = std::min<LONG>(r.bottom - r.top, work.bottom - work.top);
+    r.left = std::clamp<LONG>(r.left, work.left, work.right - width);
+    r.top = std::clamp<LONG>(r.top, work.top, work.bottom - height);
+    r.right = r.left + width;
+    r.bottom = r.top + height;
+    return true;
+}
+
+void save_window_place(HWND window) {
+    if ((GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION || !IsWindowVisible(window) || IsIconic(window)) return;
+    const bool maximized = IsZoomed(window) != 0;  // then the normal rectangle stays as it was saved
+    RECT r{};
+    if (!maximized && GetWindowRect(window, &r)) {
+        const float place[] = {static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right - r.left),
+                               static_cast<float>(r.bottom - r.top)};
+        static const char* const keys[] = {"window_left", "window_top", "window_width", "window_height"};
+        for (int i = 0; i < 4; ++i) {
+            if (setting(keys[i]) != place[i]) setting_save(keys[i], place[i]);
+        }
+    }
+    if ((setting("window_maximized") != 0) != maximized) setting_save("window_maximized", maximized ? 1.0f : 0.0f);
+}
+
+// A monitor was unplugged or its resolution lowered: the window goes back where it can be seen, and fits.
+void keep_window_on_screen(HWND window) {
+    RECT now{};
+    if (g_full_screen || IsIconic(window) || IsZoomed(window) || !GetWindowRect(window, &now)) return;
+    RECT fitted = now;
+    if (fit_to_monitor(fitted, true) && !EqualRect(&now, &fitted)) {
+        SetWindowPos(window, nullptr, fitted.left, fitted.top, fitted.right - fitted.left, fitted.bottom - fitted.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 void toggle_full_screen(HWND window) {
     const bool full_screen = g_full_screen;
     static WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
@@ -900,10 +1045,13 @@ void toggle_full_screen(HWND window) {
             !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
             return;
         }
+        save_window_place(window);
+        // Back to a normal window, even if this one was not shown yet (at start) or was minimized; maximized if it was.
+        placement.showCmd = IsZoomed(window) || (!IsWindowVisible(window) && setting("window_maximized") != 0) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
         SetWindowLongW(window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         const RECT& area = monitor.rcMonitor;
         SetWindowPos(window, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
-                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     } else {
         SetWindowLongW(window, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         SetWindowPlacement(window, &placement);
@@ -911,6 +1059,20 @@ void toggle_full_screen(HWND window) {
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }
     g_full_screen = !full_screen;
+    if (!g_full_screen) keep_window_on_screen(window);  // its monitor may be gone since
+    // The mode is the player's choice for the next start too, however it was changed (the menu already saves it).
+    if ((setting("fullscreen") != 0) != g_full_screen) setting_save("fullscreen", g_full_screen ? 1.0f : 0.0f);
+}
+
+// The monitor's resolution or arrangement changed while in full screen: cover the window's monitor as it is now.
+void cover_monitor(HWND window) {
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    RECT now{};
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor) || !GetWindowRect(window, &now)) return;
+    const RECT& area = monitor.rcMonitor;
+    if (!EqualRect(&area, &now)) {
+        SetWindowPos(window, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOOWNERZORDER);
+    }
 }
 
 std::atomic<WindowHook> g_window_hook{nullptr};  // nv2a_set_window_hook
@@ -929,6 +1091,24 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
     if (message == WM_SETCURSOR && g_cursor_hidden && LOWORD(lparam) == HTCLIENT) {
         SetCursor(nullptr);
         return TRUE;
+    }
+    if (message == WM_GETMINMAXINFO) {  // no smaller than the menu's smallest layout (launcher_scale)
+        RECT least{0, 0, 800, 585};
+        AdjustWindowRectExForDpi(&least, static_cast<DWORD>(GetWindowLongW(window, GWL_STYLE)), FALSE, 0, GetDpiForWindow(window));
+        reinterpret_cast<MINMAXINFO*>(lparam)->ptMinTrackSize = {least.right - least.left, least.bottom - least.top};
+        return 0;
+    }
+    if (message == WM_DISPLAYCHANGE) {
+        if (g_full_screen) cover_monitor(window);
+        else keep_window_on_screen(window);
+    }
+    if (message == WM_ENTERSIZEMOVE) {
+        g_sizing = true;
+    } else if (message == WM_EXITSIZEMOVE) {
+        g_sizing = false;
+        save_window_place(window);
+    } else if (message == WM_SIZE && !g_sizing && (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
+        save_window_place(window);
     }
     if (message == WM_INPUT) {  // the mouse's movement, without moving the cursor (mouse look, input_hle.cpp)
         RAWINPUT input{};
@@ -999,10 +1179,17 @@ void window_thread(HANDLE ready) {
     height = std::min<LONG>(height, static_cast<LONG>((work.right - work.left) * 95 / 100 / renderer_aspect()));
     RECT rect{0, 0, static_cast<LONG>(height * renderer_aspect()), height};
     AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-    const int width = rect.right - rect.left, height_with_frame = rect.bottom - rect.top;  // centred in the work area
+    int width = rect.right - rect.left, height_with_frame = rect.bottom - rect.top;
+    int left = work.left + std::max<LONG>(0, (work.right - work.left - width) / 2);  // centred in the work area
+    int top = work.top + std::max<LONG>(0, (work.bottom - work.top - height_with_frame) / 2);
+    // Where the player left it last time, if that is still on a monitor.
+    RECT saved{static_cast<LONG>(setting("window_left")), static_cast<LONG>(setting("window_top")), 0, 0};
+    saved.right = saved.left + static_cast<LONG>(setting("window_width"));
+    saved.bottom = saved.top + static_cast<LONG>(setting("window_height"));
+    const bool restored = setting("window_width") >= 320 && setting("window_height") >= 240 && fit_to_monitor(saved, false);
+    if (restored) left = saved.left, top = saved.top, width = saved.right - saved.left, height_with_frame = saved.bottom - saved.top;
     g_window = CreateWindowW(L"sm2port", L"Spider-Man 2", WS_OVERLAPPEDWINDOW,
-                             work.left + std::max<LONG>(0, (work.right - work.left - width) / 2),
-                             work.top + std::max<LONG>(0, (work.bottom - work.top - height_with_frame) / 2), width,
+                             left, top, width,
                              height_with_frame, nullptr, nullptr, window_class.hInstance, nullptr);
     // A dark title bar (Windows 10 and 11), black on Windows 11 like the bars around the picture; set before the
     // window shows, so that it never flashes light.
@@ -1013,8 +1200,9 @@ void window_thread(HANDLE ready) {
     const RAWINPUTDEVICE mouse{0x01, 0x02, 0, g_window};  // generic desktop, mouse: WM_INPUT while in front
     RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
     g_mouse_moved_at = GetTickCount64();
-    ShowWindow(g_window, SW_SHOW);
+    // Straight to full screen when the setting says so, without the framed window showing first.
     if (setting("fullscreen") != 0) toggle_full_screen(g_window);
+    if (!g_full_screen) ShowWindow(g_window, restored && setting("window_maximized") != 0 ? SW_SHOWMAXIMIZED : SW_SHOW);
     SetEvent(ready);
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -1190,7 +1378,13 @@ bool nv2a_handle_access_violation(CONTEXT* context, uint32_t address) {
     const uint32_t offset = address - kNv2aRegisterBase;
     if (offset >= kNv2aRegisterSize || (offset >= kPraminBase && offset < kPraminBase + kPraminSize)) return false;
     profile_register_access(offset, context->Eip);
-    if (emulate_mmio_access(context, address, kDevice)) return true;
+    // Its own registers only: PRAMIN, in the middle of them, is ordinary memory.
+    const auto owns = [](uint32_t accessed) {
+        const uint32_t register_offset = accessed - kNv2aRegisterBase;
+        return register_offset < kNv2aRegisterSize &&
+               !(register_offset >= kPraminBase && register_offset < kPraminBase + kPraminSize);
+    };
+    if (emulate_mmio_access(context, address, kDevice, owns)) return true;
     const auto* code = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(context->Eip));
     log_line("nv2a: cannot emulate the register access at %08lX (address %08X, code %02X %02X %02X %02X)",
              context->Eip, address, code[0], code[1], code[2], code[3]);
@@ -1228,7 +1422,7 @@ void nv2a_take_mouse_motion(int& dx, int& dy) {
 uint64_t nv2a_mouse_idle_ms() { return GetTickCount64() - g_mouse_moved_at; }
 
 // The game shows a frame every blank (59.94 fps mode) or every second one: 120 Hz blanks for 120 fps (hle_patches.cpp).
-int nv2a_vblank_hz() { return setting_at_start("frame_rate") >= 120 ? 120 : 60; }
+int nv2a_vblank_hz() { return hle_blanks_at_120() ? 120 : 60; }
 
 void nv2a_set_full_screen(bool full_screen) {
     if (g_window) PostMessageW(g_window, kSetFullScreenMessage, full_screen, 0);

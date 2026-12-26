@@ -1,13 +1,15 @@
 #pragma once
 
 // The launcher: the game window's first screen, before the game starts. Disc check and first-run guide, settings,
-// keyboard keys, version and updates; in the game's colours, with its logo and artwork read from the player's disc.
+// keyboard keys, version and updates; in the game's colours, with sm2port's logo and pictures.
 // The same pages come back during the game as the in-game menu.
 
 #include <windows.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 #include "pc/game_disc.h"
 
@@ -24,5 +26,8 @@ std::optional<GameDisc> run_launcher(HWND window, const std::filesystem::path& e
 void start_game_menu(HWND window, const std::filesystem::path& disc_path);
 // Opens the menu (a controller's Back+Start).
 void game_menu_open();
+
+// A picture in the DLL's resources (launcher_resources.h), 4 bytes a pixel in the WIC `format`; empty if it cannot be read.
+std::vector<uint8_t> resource_picture(int id, const GUID& format, uint32_t& width, uint32_t& height);
 
 }  // namespace xport::pc

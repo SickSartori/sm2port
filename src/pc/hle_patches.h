@@ -6,8 +6,9 @@
 
 namespace xport::pc {
 
-// Where an address of the Italian build is in this build's XBE: the Europe (Fr,De,Es) build has everything 0x40
-// lower, the World one has the game's code 0x300 higher, the XDK libraries 0x2E0 and .data 0x2A0. 0 for an unknown build.
+// Where an address of the Italian build is in this build's XBE: the Europe (Fr,De,Es) build has its .data and
+// the code from 0x34E92C at least 0x40 lower (some of the code and constants before are elsewhere: players' logs show
+// their patches skipped), the World one has the game's code 0x300 higher, the XDK libraries 0x2E0 and .data 0x2A0. 0 for an unknown build.
 uint32_t build_address(const Xbe& xbe, uint32_t italy_address);
 
 // Replaces XDK library functions that drive hardware the port does not emulate (the USB host controller behind
@@ -22,7 +23,15 @@ void hle_frame();
 // While the mouse turned the camera lately: the game keeps the camera where it is, as with the stick held.
 void hle_mouse_holds_camera(bool holds);
 
+// Setting frame_rate 120: whether the game takes its step from 120 blanks a second. If not, they stay at 60, or it would
+// play at double speed.
+bool hle_blanks_at_120();
+
 // Setting widescreen 2: whether the game's camera took the screen's shape. If not, 3D frames stay 16:9.
 bool hle_wide_shape();
+
+// A pack of AMALGA_XB.PAK is being read (kernel_io.cpp): SPIDERMAN, not asked for by the port, means the hero is in
+// the suit again (a level, a save or a mission loaded), so setting hero_skin gives the chosen costume once more.
+void hle_pack_loaded(const char* name);
 
 }  // namespace xport::pc
