@@ -13,6 +13,9 @@
   time lost before the sound starts is now left out; a stall during the scene is caught up with as before. Measured in the
   first scene with a stall of 300 ms made on purpose: 320 ms ahead before, 20 ms now, which is a frame. Issue 11 describes
   this, but on the PCs here no stall fell in that moment by itself, so whether it was that player's cause is not known.
+- **R is Spider Reflexes and the middle mouse button recenters the camera**, as the Keyboard tab says: the two were the
+  other way round, against the game's own Controller Setup page (Black is Spider Reflexes, White recenters). If you have
+  changed any key, yours are kept as they are: put these two right in Settings > Keyboard.
 
 ## 0.2.4 (2026-12-26)
 

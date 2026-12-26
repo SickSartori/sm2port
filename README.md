@@ -158,8 +158,8 @@ too, with or without a controller, and so is the mouse without one; every key ca
 | F | Y (web attack) |
 | Q | B+Y (grab, pick up) |
 | E | left and right trigger (web zip, once bought) |
-| R | White (Spider Reflexes, slow motion) |
-| Middle mouse button | Black (recenter the camera) |
+| R | Black (Spider Reflexes, slow motion) |
+| Middle mouse button | White (recenter the camera) |
 | Tab | D-pad down (lock the camera on) |
 | Esc / M | Start (pause) / Back (map) |
 | I / J / L | D-pad up, left, right |
