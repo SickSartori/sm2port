@@ -276,8 +276,9 @@ HRESULT32 __stdcall StreamProcess(uint32_t self, const XMediaPacket* input, cons
         if (std::find(g_holding.begin(), g_holding.end(), voice) == g_holding.end()) g_holding.push_back(voice);
         return kOk;
     }
-    // A scene has its speech, music and effects in one 48 kHz stereo stream (as the music has): the world keeps to it.
-    if (voice->packets.empty() && voice->format.samples_per_second == 48000 && voice->format.channels == 2) hle_scene_sound_starts();
+    // The world keeps to a scene's sound: one 48 kHz stereo stream with all of it (the first scenes), or a mono one for
+    // each line of speech. The rest is 16 kHz stereo (music, the city).
+    if (voice->packets.empty() && (voice->format.samples_per_second == 48000 || voice->format.channels == 1)) hle_scene_sound_starts();
     voice->packets.push_back(StreamPacket{*input, 0});
     voice->playing = true;
     voice->stream_fed = true;
