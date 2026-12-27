@@ -603,7 +603,12 @@ void patch_wide_shape(const Xbe& xbe) {
 // - the 4:3 shape of the corners (World 0x261940: x sin, y 0.75 sin, z cos; 0x2619EB and 0x261A58): vertical over
 //   horizontal of the real view.
 // A little wider than the picture (kCullMargin), as the angle can change between this frame's update and the planes.
+// The renderer then leaves out each mesh past six planes of its own (World 0x343AC0, tested at 0x347DC0), made for half
+// the horizontal angle of 4:3: with the view widened to the sides, what stood whole between 45 and 53 degrees was
+// missing from a 16:9 picture (sm2port issue 13). They take the angle from the perspective made just before instead.
 constexpr uint32_t kProjectionShapeDivide = 0x003437A6;  // World 0x343AA6: fdiv dword ptr [eax+1CCh]
+constexpr uint32_t kRendererPlanes = 0x003437C0;         // World 0x343AC0: the half angle, fov times pi/360
+constexpr uint32_t kHalfDegree = 0x004778C8;             // World 0x477BA8: pi/360
 constexpr uint32_t kCullSidesFirst = 0x00261652;         // World 0x261952: fmul dword ptr [pi/4]
 constexpr uint32_t kCullSidesSecond = 0x0026BD10;        // World 0x26C010: fmul dword ptr [pi/4]
 constexpr uint32_t kCullTopBottom = 0x0026BDEA;          // World 0x26C0EA: fmul dword ptr [pi/4]
@@ -698,6 +703,28 @@ void patch_marker_lens(const Xbe& xbe) {
     log_line("HLE: the markers over the world follow the view");
 }
 
+// movss xmm0,[eax+210h]; mulss xmm0,[pi/360]; movss [esp+0Ch],xmm0; fld [esp+0Ch], where eax is the render state and its
+// perspective, at +40h, has just been made: the half angle is atan(1 / perspective[0][0]), the same as the game's when
+// the view is not widened.
+void patch_renderer_planes(const Xbe& xbe) {
+    std::vector<uint8_t> original = {0xF3, 0x0F, 0x10, 0x80, 0x10, 0x02, 0x00, 0x00, 0xF3, 0x0F, 0x59, 0x05, 0,
+                                     0,    0,    0,    0xF3, 0x0F, 0x11, 0x44, 0x24, 0x0C, 0xD9, 0x44, 0x24, 0x0C};
+    const uint32_t constant = build_address(xbe, kHalfDegree);
+    std::memcpy(&original[12], &constant, 4);
+    const uint32_t address = find_address(xbe, kRendererPlanes, original);
+    if (!address) {
+        log_line("HLE: renderer's planes at %08X do not match this XBE, objects near the sides may be left out",
+                 kRendererPlanes);
+        return;
+    }
+    // fld1; fld dword ptr [eax+40h]; fpatan; fst dword ptr [esp+0Ch]
+    static const uint8_t kFromPerspective[] = {0xD9, 0xE8, 0xD9, 0x40, 0x40, 0xD9, 0xF3, 0xD9, 0x54, 0x24, 0x0C};
+    auto* code = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address));
+    std::memset(code, 0x90, original.size());
+    std::memcpy(code, kFromPerspective, sizeof(kFromPerspective));
+    log_line("HLE: renderer's planes at %08X follow the perspective", address);
+}
+
 void patch_view(const Xbe& xbe) {
     const auto operand = [](const volatile float* value) {
         return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(value));
@@ -727,6 +754,7 @@ void patch_view(const Xbe& xbe) {
             code[1] = 0x35;
             std::memcpy(code + 2, &value, 4);
             log_line("HLE: perspective at %08X keeps the 4:3 height, the screen's shape widens the view", address);
+            patch_renderer_planes(xbe);
         } else {
             g_wide_view = false;
             log_line("HLE: perspective at %08X does not match this XBE, the view stays the game's", kProjectionShapeDivide);

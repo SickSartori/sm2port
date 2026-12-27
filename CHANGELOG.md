@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **In a wide picture, objects no longer vanish near its sides** (issue 13). The renderer leaves out each object past planes
+  of its own, 45 degrees from the middle, while the 16:9 view added in 0.2.4 reaches 53: roof vents, air conditioners and the
+  walls and roofs of buildings that stood whole in the last eighth of the picture, on either side, were missing, and came
+  back as the view turned to them; a 21:9 screen lost more than a fifth on each side. The planes now follow the view. In
+  test turns of the camera over the rooftops most had something missing at a side; with the fix nothing was found missing.
 - **Objects in plain sight no longer vanish from a roof.** The game leaves out what is behind a building, and takes a
   building for the two diagonals of its plan: from its own roof or courtyard those stand in the open air, and hid water
   towers, roof vents, skylights, lamps, trees and cars that nothing covers, on and off as the view turned. From inside a
