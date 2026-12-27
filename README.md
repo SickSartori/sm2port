@@ -9,7 +9,7 @@ French/German/Spanish and the World releases).<br>
 16:9 widescreen, up to 60 fps, a higher internal resolution, keyboard and mouse and optional modern effects, running
 from your own disc image.
 
-<a href="https://recomplauncher.com/game/sm2port"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></a>
+<a href="https://recomplauncher.com/game/sm2port"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 <a href="https://ko-fi.com/sicksartori"><img alt="Support me on Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg" height="36"></a>
 
@@ -126,7 +126,7 @@ same runtime, it should run on Linux through **Wine**. **Nobody has tried this g
 
 - **A recent Wine with 32-bit support** (sm2port is a 32-bit program), with the 32-bit Vulkan and OpenGL libraries of
   your distribution: without them Wine has no Direct3D 11.
-- **The Linux package**, `sm2port-<version>-linux.tar.gz`: extract it and run `sh sm2port/install.sh`. It copies
+- **The Linux package**, `sm2port-<version>-linux-wine.tar.gz`: extract it and run `sh sm2port/install.sh`. It copies
   sm2port to `~/.local/share/sm2port`, makes a Wine prefix of its own there, checks that Direct3D 11 starts (and says
   what to install if it does not), and adds the `sm2port` command and an applications menu entry. Run it again to
   update. Settings and saves are in that one folder; the script says how to remove it.

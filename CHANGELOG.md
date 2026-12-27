@@ -18,6 +18,13 @@
   other way round, against the game's own Controller Setup page (Black is Spider Reflexes, White recenters). If you have
   changed any key, yours are kept as they are: put these two right in Settings > Keyboard.
 
+### Changed
+
+- **On RecompLauncher** the game's page has buttons for the saves, the logs and the mods folders and says what PC the
+  game needs, and a crash is no longer explained as Direct3D 11 not starting: the two ended with the same exit code.
+- **The Linux package is named `linux-wine`**, as mc3port's is: it holds the Windows game and a script that installs it
+  under Wine.
+
 ## 0.2.4 (2026-12-26)
 
 ### Added
