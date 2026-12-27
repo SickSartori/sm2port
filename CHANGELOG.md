@@ -14,6 +14,12 @@
   towers, roof vents, skylights, lamps, trees and cars that nothing covers, on and off as the view turned. From inside a
   building's plan its diagonals now hide nothing. Seen near the Daily Bugle, where one view had lost three water towers;
   the same views now lose none. The game's own mistake, whatever the picture's shape.
+- **A building no longer loses its windows and lights as the view turns to it** (issue 13). The game draws buildings in full
+  detail up to 220 meters away, but with the view tilted down it measured that short straight ahead: a building 150 to 220
+  meters away, across a park for example, was a plain dark front in the middle of the picture and got its detail back at
+  either side. The 16:9 view added in 0.2.4 brought this out: at the same place 4:3 shows nothing wrong. The distance is now
+  the same wherever you look. Farther buildings stay plain, as on the Xbox; Settings > Graphics > Draw distance moves that
+  limit.
 - **A gap in the sound no longer leaves it late.** When the PC could not feed the sound device for a moment (a load, another
   program), the sound went on from where it had stopped while the game had gone on: a scene's speech and music stayed that
   much behind the picture until its end. The mixer now skips what the gap took, a third of a second at most, as the game
