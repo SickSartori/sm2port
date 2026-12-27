@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **Objects in plain sight no longer vanish from a roof.** The game leaves out what is behind a building, and takes a
+  building for the two diagonals of its plan: from its own roof or courtyard those stand in the open air, and hid water
+  towers, roof vents, skylights, lamps, trees and cars that nothing covers, on and off as the view turned. From inside a
+  building's plan its diagonals now hide nothing. Seen near the Daily Bugle, where one view had lost three water towers;
+  the same views now lose none. The game's own mistake, whatever the picture's shape: it may be what is left of issue 13.
 - **A gap in the sound no longer leaves it late.** When the PC could not feed the sound device for a moment (a load, another
   program), the sound went on from where it had stopped while the game had gone on: a scene's speech and music stayed that
   much behind the picture until its end. The mixer now skips what the gap took, a third of a second at most, as the game

@@ -773,6 +773,45 @@ void patch_view(const Xbe& xbe) {
     log_line("HLE: view culling follows the field of view and the picture's shape");
 }
 
+// The game leaves out what is hidden behind a building, by up to 14 quads a frame (World 0x25BFE0). A building's upright
+// quads are the two diagonals of its plan, not its walls: with the camera on its roof below the top of a parapet or of a
+// higher part, or in its courtyard, a diagonal stands in the open air and hid what is in plain sight past it: water towers,
+// lamps, trees, cars (sm2port issue 13); so did the flat quad of a higher roof, from a lower one. It came and went as the
+// view turned, since the 14 are chosen by the view. The corners of a plan are on the circle around its diagonal, however
+// the building is turned: from inside the circle these hide nothing. The game's own mistake, not the wide view's.
+constexpr uint32_t kHidingQuadFirst = 0x0025BDDF;   // World 0x25C0DF: call 0x2827B0, the quad's five planes
+constexpr uint32_t kHidingQuadSecond = 0x0025BE14;  // World 0x25C114
+struct HidingQuad {
+    float corner[4][3];
+    float plane[5][4];  // hidden = behind all five
+};
+using HidingPlanes = void(__fastcall*)(HidingQuad* quad, void* edx, const float* camera);
+HidingPlanes g_hiding_planes = nullptr;
+
+void __fastcall hiding_planes(HidingQuad* quad, void* edx, const float* camera) {
+    g_hiding_planes(quad, edx, camera);
+    const auto& a = quad->corner[0];
+    const auto& b = quad->corner[2];
+    const bool roof_below = a[1] == b[1] && camera[1] >= a[1];  // seen from above, a flat one does hide what is under it
+    if (!roof_below && (camera[0] - a[0]) * (camera[0] - b[0]) + (camera[2] - a[2]) * (camera[2] - b[2]) < 0)
+        quad->plane[4][3] = 1e9f;  // nothing is behind this one
+}
+
+void patch_hiding_quads(const Xbe& xbe) {
+    const uint32_t first = find_address(xbe, kHidingQuadFirst, {0xE8, 0xCC, 0x66, 0x02, 0x00});
+    const uint32_t second = find_address(xbe, kHidingQuadSecond, {0xE8, 0x97, 0x66, 0x02, 0x00});
+    if (!first || !second) {
+        log_line("HLE: the buildings that hide do not match this XBE, objects may vanish from a roof");
+        return;
+    }
+    g_hiding_planes = reinterpret_cast<HidingPlanes>(static_cast<uintptr_t>(first + 5 + 0x000266CC));
+    for (const uint32_t call : {first, second}) {
+        const uint32_t relative = address_of(reinterpret_cast<const void*>(&hiding_planes)) - (call + 5);
+        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(call + 1)), &relative, sizeof(relative));
+    }
+    log_line("HLE: a building hides nothing from its own roof");
+}
+
 // Setting hero_skin: the hero's costume, by the game's own costume change, the one its missions use (World 0x2F4390:
 // the scripts' spidey_change_costume(str), which has the world (World 0x23FBE0) load the costume's pack, PETER_PARKER
 // or SPIDEY_UNMASKED in AMALGA_XB.PAK, and give its model to the hero; "spiderman" brings the suit back). Only the
@@ -1024,6 +1063,7 @@ void apply_hle_patches(const Xbe& xbe) {
     patch_video_modes(xbe);
     patch_wide_shape(xbe);
     patch_view(xbe);
+    patch_hiding_quads(xbe);
     patch_field_of_view(xbe);
     patch_draw_distance(xbe);
     patch_hero_skin(xbe);
