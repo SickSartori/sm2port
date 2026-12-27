@@ -4,7 +4,7 @@
 #   dist/sm2port-<version>-windows-portable.zip  (a folder "sm2port" with sm2.exe, sm2runtime.dll, readmes, changelog
 #                                                 and licences; the same folder name in every version, so a new zip
 #                                                 extracted in the same place updates the old one)
-#   dist/sm2port-<version>-linux.tar.gz          (the portable folder plus install.sh for Wine, and the menu icon)
+#   dist/sm2port-<version>-linux-wine.tar.gz     (the portable folder plus install.sh for Wine, and the menu icon)
 #   dist/SHA256SUMS
 # The version comes from project(... VERSION ...) in CMakeLists.txt. No game file can end up in the package.
 # PowerShell 7 (pwsh), as in the workflow: Windows PowerShell 5's Compress-Archive writes backslashes in the zip's
@@ -103,7 +103,7 @@ New-Item -ItemType Directory -Force $linux | Out-Null
 Copy-Item "$stage\*" $linux -Recurse
 Copy-Item tools/install-linux.sh "$linux\install.sh"
 Copy-Item docs/logo.png "$linux\sm2port.png"
-tar -czf "dist/sm2port-$version-linux.tar.gz" -C dist/linux sm2port; if ($LASTEXITCODE) { throw "tar failed" }
+tar -czf "dist/sm2port-$version-linux-wine.tar.gz" -C dist/linux sm2port; if ($LASTEXITCODE) { throw "tar failed" }
 Remove-Item dist/linux -Recurse -Force
 
 $iscc = @($env:ISCC, "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",

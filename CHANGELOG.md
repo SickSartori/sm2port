@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.5
+
+### Fixed
+
+- **Objects in plain sight no longer vanish from a roof.** The game leaves out what is behind a building, and takes a
+  building for the two diagonals of its plan: from its own roof or courtyard those stand in the open air, and hid water
+  towers, roof vents, skylights, lamps, trees and cars that nothing covers, on and off as the view turned. From inside a
+  building's plan its diagonals now hide nothing. Seen near the Daily Bugle, where one view had lost three water towers;
+  the same views now lose none. The game's own mistake, whatever the picture's shape.
+- **A gap in the sound no longer leaves it late.** When the PC could not feed the sound device for a moment (a load, another
+  program), the sound went on from where it had stopped while the game had gone on: a scene's speech and music stayed that
+  much behind the picture until its end. The mixer now skips what the gap took, a third of a second at most, as the game
+  does. Measured in the first scene with a gap of 200 ms made on purpose: 160 ms late to the end before, none now.
+- **A stall right before a voice no longer leaves the picture ahead of it.** The game spreads the time a stall took over the
+  15 frames after it, and when a scene's sound started in between, the characters moved early until that sound ended: the
+  whole first scene, or a whole line where every line is a sound of its own. The time lost before the sound starts is now
+  left out; a stall during it is caught up with as before. Measured with stalls of 300 ms made on purpose: 320 ms ahead in
+  the first scene and 290 ms in a line of Jameson's before, 20 and 10 ms now. It may be what issue 11 reports; here no
+  stall fell in that moment by itself, so that is not confirmed.
+- **R is Spider Reflexes and the middle mouse button recenters the camera**, as the Keyboard tab says: the two were the
+  other way round, against the game's own Controller Setup page (Black is Spider Reflexes, White recenters). If you have
+  changed any key, yours are kept as they are: put these two right in Settings > Keyboard.
+
+### Changed
+
+- **On RecompLauncher** the game's page has buttons for the saves, the logs and the mods folders and says what PC the
+  game needs, and a crash is no longer explained as Direct3D 11 not starting: the two ended with the same exit code.
+- **The Linux package is named `linux-wine`**, as mc3port's is: it holds the Windows game and a script that installs it
+  under Wine.
+
 ## 0.2.4 (2026-12-26)
 
 ### Added

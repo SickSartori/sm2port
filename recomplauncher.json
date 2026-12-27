@@ -27,7 +27,8 @@
     ],
     "args": [
       "{input:game}"
-    ]
+    ],
+    "opens": "game"
   },
   "prepare": {
     "program": [
@@ -432,16 +433,29 @@
       }
     }
   ],
+  "actions": [
+    { "id": "open_saves", "label": "Open the saves folder", "open": "saves" },
+    { "id": "open_logs", "label": "Open the logs folder", "help": "The log of each session, for a report.", "open": "logs" },
+    { "id": "open_mods", "label": "Open the mods folder", "help": "Files here are used instead of the disc's.", "open": "mods" }
+  ],
   "folders": {
     "saves": [
       { "path": "{install}/xbox_hdd" }
     ],
     "logs": [
       { "path": "{install}/logs" }
+    ],
+    "mods": [
+      { "path": "{install}/mods" }
     ]
   },
   "exit_codes": {
     "2": "sm2port could not use your disc image: it is missing, incomplete, or another version or region. It needs the Italian, the European (French, German, Spanish) or the World release of Spider-Man 2 for the Xbox, as a complete .iso: pick it again on the game's page.",
-    "3": "sm2port could not start Direct3D 11, which it needs to draw the game. Update the graphics driver; on Linux, install the 32-bit Vulkan and OpenGL libraries (see the README, Linux)."
+    "4": "sm2port could not start Direct3D 11, which it needs to draw the game. Update the graphics driver; on Linux, install the 32-bit Vulkan and OpenGL libraries (see the README, Linux)."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d11": "11.0" } },
+    "minimum": { "os": "Windows 10 or 11, 64-bit", "gpu": "A graphics card and driver with Direct3D 11 (feature level 11_0)" },
+    "notes": "One fast processor core matters more than a powerful graphics card."
   }
 }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -18,6 +19,7 @@
 #include "pc/log.h"
 #include "pc/nv2a.h"
 #include "pc/renderer_d3d11.h"
+#include "pc/scene_sync.h"
 #include "pc/settings.h"
 
 namespace xport::pc {
@@ -449,6 +451,42 @@ volatile uint32_t* find_clock(const Xbe& xbe) {
     return reinterpret_cast<volatile uint32_t*>(static_cast<uintptr_t>(read));
 }
 
+// The world steps by the average of the last 15 passes, so what a stall took is handed out over the 15 after it. One just
+// before a scene's sound started (its first read from a slow disc, shaders being made) was handed out in the scene: the
+// picture ran ahead of the sound by as much until the end (300 ms put there: 320 ms measured on the frames). So the call
+// that steps the world first drops what is left of it when a scene's sound starts.
+constexpr uint32_t kWorldStepCall = 0x0027D396;
+constexpr uint32_t kWorldSteps = 0x004B2878;     // 15 floats, 0.033 each at first
+WorldSteps* g_world_steps = nullptr;
+using StepWorld = void(__fastcall*)(void* world, void* edx, float seconds);
+StepWorld g_step_world = nullptr;
+std::chrono::steady_clock::time_point g_scene_sound;
+uint32_t g_scene_sound_passes = 0;  // still to look at: the pass under way (timed before the sound) and the next (partly)
+
+void __fastcall step_world(void* world, void* edx, float seconds) {
+    if (g_scene_sound_passes) {
+        --g_scene_sound_passes;
+        seconds = forget_stalls(*g_world_steps, std::chrono::duration<float>(std::chrono::steady_clock::now() - g_scene_sound).count());
+    }
+    g_step_world(world, edx, seconds);
+}
+
+void patch_world_step(const Xbe& xbe) {
+    const uint32_t call = find_address(xbe, kWorldStepCall, {0xE8, 0x95, 0xB6, 0xFF, 0xFF});
+    std::vector<uint8_t> first;
+    for (int i = 0; i < 15; ++i) first.insert(first.end(), {0x02, 0x2B, 0x07, 0x3D});  // 0.033
+    const uint32_t steps = find_address(xbe, kWorldSteps, first);
+    if (!call || !steps) {
+        log_line("HLE: the world's step does not match this XBE, a scene's picture may run ahead of its sound");
+        return;
+    }
+    g_world_steps = reinterpret_cast<WorldSteps*>(static_cast<uintptr_t>(steps));
+    g_step_world = reinterpret_cast<StepWorld>(static_cast<uintptr_t>(call + 5 + 0xFFFFB695));
+    const uint32_t relative = address_of(reinterpret_cast<const void*>(&step_world)) - (call + 5);
+    std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(call + 1)), &relative, sizeof(relative));
+    log_line("HLE: the world's step at %08X redirected", call);
+}
+
 // The 3D view's field of view: the game turns its value (1 = 90 degrees, changed by the camera as it goes) into degrees
 // with a constant (89.9999) right before setting the perspective, in two places: mulss xmm0,[constant]. Both read this
 // copy instead, scaled by setting field_of_view (percent; 100 = like the game).
@@ -735,6 +773,45 @@ void patch_view(const Xbe& xbe) {
     log_line("HLE: view culling follows the field of view and the picture's shape");
 }
 
+// The game leaves out what is hidden behind a building, by up to 14 quads a frame (World 0x25BFE0). A building's upright
+// quads are the two diagonals of its plan, not its walls: with the camera on its roof below the top of a parapet or of a
+// higher part, or in its courtyard, a diagonal stands in the open air and hid what is in plain sight past it: water towers,
+// lamps, trees, cars (sm2port issue 13); so did the flat quad of a higher roof, from a lower one. It came and went as the
+// view turned, since the 14 are chosen by the view. The corners of a plan are on the circle around its diagonal, however
+// the building is turned: from inside the circle these hide nothing. The game's own mistake, not the wide view's.
+constexpr uint32_t kHidingQuadFirst = 0x0025BDDF;   // World 0x25C0DF: call 0x2827B0, the quad's five planes
+constexpr uint32_t kHidingQuadSecond = 0x0025BE14;  // World 0x25C114
+struct HidingQuad {
+    float corner[4][3];
+    float plane[5][4];  // hidden = behind all five
+};
+using HidingPlanes = void(__fastcall*)(HidingQuad* quad, void* edx, const float* camera);
+HidingPlanes g_hiding_planes = nullptr;
+
+void __fastcall hiding_planes(HidingQuad* quad, void* edx, const float* camera) {
+    g_hiding_planes(quad, edx, camera);
+    const auto& a = quad->corner[0];
+    const auto& b = quad->corner[2];
+    const bool roof_below = a[1] == b[1] && camera[1] >= a[1];  // seen from above, a flat one does hide what is under it
+    if (!roof_below && (camera[0] - a[0]) * (camera[0] - b[0]) + (camera[2] - a[2]) * (camera[2] - b[2]) < 0)
+        quad->plane[4][3] = 1e9f;  // nothing is behind this one
+}
+
+void patch_hiding_quads(const Xbe& xbe) {
+    const uint32_t first = find_address(xbe, kHidingQuadFirst, {0xE8, 0xCC, 0x66, 0x02, 0x00});
+    const uint32_t second = find_address(xbe, kHidingQuadSecond, {0xE8, 0x97, 0x66, 0x02, 0x00});
+    if (!first || !second) {
+        log_line("HLE: the buildings that hide do not match this XBE, objects may vanish from a roof");
+        return;
+    }
+    g_hiding_planes = reinterpret_cast<HidingPlanes>(static_cast<uintptr_t>(first + 5 + 0x000266CC));
+    for (const uint32_t call : {first, second}) {
+        const uint32_t relative = address_of(reinterpret_cast<const void*>(&hiding_planes)) - (call + 5);
+        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(call + 1)), &relative, sizeof(relative));
+    }
+    log_line("HLE: a building hides nothing from its own roof");
+}
+
 // Setting hero_skin: the hero's costume, by the game's own costume change, the one its missions use (World 0x2F4390:
 // the scripts' spidey_change_costume(str), which has the world (World 0x23FBE0) load the costume's pack, PETER_PARKER
 // or SPIDEY_UNMASKED in AMALGA_XB.PAK, and give its model to the hero; "spiderman" brings the suit back). Only the
@@ -927,6 +1004,11 @@ uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
 
 bool hle_blanks_at_120() { return g_blanks_at_120; }
 
+void hle_scene_sound_starts() {
+    g_scene_sound = std::chrono::steady_clock::now();
+    g_scene_sound_passes = 2;
+}
+
 void apply_hle_patches(const Xbe& xbe) {
     // The game's frame rate mode (0x4BF698, never written: 1 = 29.97 fps, a frame every second blank; 0 = 59.94 fps,
     // one every blank). The blanks stay at 60 Hz, so at 0 the game draws and steps 60 times a second; when a frame
@@ -976,10 +1058,12 @@ void apply_hle_patches(const Xbe& xbe) {
     } else {
         log_line("HLE: game clock not found, no fixed time of day");
     }
+    patch_world_step(xbe);
     patch_motion_blur(xbe);
     patch_video_modes(xbe);
     patch_wide_shape(xbe);
     patch_view(xbe);
+    patch_hiding_quads(xbe);
     patch_field_of_view(xbe);
     patch_draw_distance(xbe);
     patch_hero_skin(xbe);

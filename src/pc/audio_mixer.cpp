@@ -23,6 +23,7 @@
 #include "pc/kernel_internal.h"
 #include "pc/log.h"
 #include "pc/profile.h"
+#include "pc/scene_sync.h"
 #include "pc/settings.h"
 #include "pc/xbox_types.h"
 
@@ -607,10 +608,17 @@ void output_thread(HANDLE ready, bool* ok) {
     std::array<float, kFramesPerChunk * 2> nothing;
     constexpr uint32_t kPatience = 25;  // waits in a row, half a second
     uint32_t unanswered = 0;
+    auto filled = std::chrono::steady_clock::now();
     for (;;) {
         XAUDIO2_VOICE_STATE state;
         source->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-        if (primed && state.BuffersQueued == 0) ++g_statistics.underruns;  // the device played silence meanwhile
+        if (primed && state.BuffersQueued == 0) {
+            ++g_statistics.underruns;  // the device played silence meanwhile
+            // The game went on: without this the sound resumed where it was, late on the picture until the stream's end.
+            const std::chrono::duration<double> since = std::chrono::steady_clock::now() - filled;
+            const double queued = static_cast<double>(kQueuedChunks * kFramesPerChunk) / kOutputRate;
+            for (uint32_t n = missed_chunks(since.count() - queued); n && !game_paused(); --n) mix(nothing.data(), kFramesPerChunk);
+        }
         primed = true;
         while (state.BuffersQueued < kQueuedChunks) {
             auto& chunk = ring[next];
@@ -627,6 +635,7 @@ void output_thread(HANDLE ready, bool* ok) {
             source->SubmitSourceBuffer(&buffer);
             ++state.BuffersQueued;
         }
+        filled = std::chrono::steady_clock::now();
         if (WaitForSingleObject(chunk_done, 20) == WAIT_OBJECT_0) {
             if (unanswered >= kPatience) log_line("audio: the output device plays again");
             unanswered = 0;
