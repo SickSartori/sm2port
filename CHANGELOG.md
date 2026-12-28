@@ -30,6 +30,9 @@
   left out; a stall during it is caught up with as before. Measured with stalls of 300 ms made on purpose: 320 ms ahead in
   the first scene and 290 ms in a line of Jameson's before, 20 and 10 ms now. It may be what issue 11 reports; here no
   stall fell in that moment by itself, so that is not confirmed.
+- **The Linux package's `install.sh` runs, and installs all of the package.** It was packed with Windows' line endings, so on
+  Linux it stopped at its first command; and it left out the ready-made shaders and the costume template (this second part
+  found in mc3port). Tried without Wine; nobody has told us of the game on Linux yet.
 - **R is Spider Reflexes and the middle mouse button recenters the camera**, as the Keyboard tab says: the two were the
   other way round, against the game's own Controller Setup page (Black is Spider Reflexes, White recenters). If you have
   changed any key, yours are kept as they are: put these two right in Settings > Keyboard.

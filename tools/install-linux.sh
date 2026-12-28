@@ -14,9 +14,16 @@ command -v wine >/dev/null 2>&1 || { echo "wine not found: install Wine first (R
 echo "Using $(wine --version 2>/dev/null || echo 'a Wine that does not say its version')."
 
 mkdir -p "$dest" "$bin" "$apps"
-cp -f "$here/sm2.exe" "$here/sm2runtime.dll" "$here/d3dcompiler_47_microsoft.dll" "$here/sm2port.png" "$here/README.txt" "$here/README.md" \
-    "$here/CHANGELOG.md" "$here/LICENSE" "$here/THIRD_PARTY.md" "$dest/"
-rm -rf "$dest/licenses" && cp -r "$here/licenses" "$dest/"
+rm -rf "$dest/licenses"
+# The package's shaders come from Microsoft's compiler, and compiler.txt says so: without it sm2.exe takes them for Wine's, some
+# of which are wrong, and removes them all. Those already there from another compiler, or from who knows which, go now.
+[ "$(cat "$dest/shader_cache/compiler.txt" 2>/dev/null)" = microsoft ] || rm -rf "$dest/shader_cache"
+mkdir -p "$dest/shader_cache" && echo microsoft > "$dest/shader_cache/compiler.txt"
+# The whole package: the program, its shaders and the costume template. What the player added there stays, and settings
+# and saves of a game played in this folder do not take the place of the installed ones.
+for item in "$here"/*; do
+    case ${item##*/} in install.sh | sm2port.ini | xbox_hdd | logs | prefix*) ;; *) cp -rf "$item" "$dest/" ;; esac
+done
 # Settings, saves, log and shader cache next to sm2.exe (README.md, "Portable"): everything in one folder.
 : > "$dest/portable.txt"
 
