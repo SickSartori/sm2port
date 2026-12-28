@@ -38,6 +38,11 @@
 - **The Linux package's `install.sh` runs, and installs all of the package.** It was packed with Windows' line endings, so on
   Linux it stopped at its first command; and it left out the ready-made shaders and the costume template (this second part
   found in mc3port). Tried without Wine; nobody has told us of the game on Linux yet.
+- **Under Wine, old pictures no longer show through** (found in mc3port, in its sky and HUD): Wine leaves out the way sm2port
+  cleared the picture, which is now drawn. Not tried under Wine with this game; on Windows the picture is as before in the
+  scenes compared, with no drop at 60 and 120 fps.
+- **Without Vulkan under Proton, sm2port says what is missing** instead of closing with nothing on the screen (found in
+  mc3port, not tried with this game).
 - **R is Spider Reflexes and the middle mouse button recenters the camera**, as the Keyboard tab says: the two were the
   other way round, against the game's own Controller Setup page (Black is Spider Reflexes, White recenters). If you have
   changed any key, yours are kept as they are: put these two right in Settings > Keyboard.
