@@ -30,6 +30,8 @@
   left out; a stall during it is caught up with as before. Measured with stalls of 300 ms made on purpose: 320 ms ahead in
   the first scene and 290 ms in a line of Jameson's before, 20 and 10 ms now. It may be what issue 11 reports; here no
   stall fell in that moment by itself, so that is not confirmed.
+- **Below 10 fps the health ring stays in one piece.** On a PC that slow, or in a long stall, its red arcs were drawn outside
+  the ring and the markers' arrows beside their circle: the last picture, shown again meanwhile, counted as a new frame.
 - **At a low volume, loud effects no longer cover the music** (found in mc3port). sm2port turns down the effects when many
   play at once, so that music and voices stay audible; it did so after applying the volume, and at a low one never stepped
   in. The balance is now the same at every volume. At 100 nothing changes.

@@ -13,11 +13,11 @@
 #include <unordered_set>
 #include <vector>
 
-#include "pc/game_pause.h"
 #include "launcher_resources.h"
 #include "pc/hle_patches.h"
 #include "pc/launcher_ui.h"
 #include "pc/log.h"
+#include "pc/nv2a.h"
 #include "pc/renderer_d3d11.h"
 #include "pc/settings.h"
 #include "pc/texture_upscale.h"
@@ -27,7 +27,7 @@ namespace xport::pc {
 namespace {
 
 std::atomic<bool> g_hud_hidden{false};
-std::atomic<uint64_t> g_frames{0};               // frames shown
+std::atomic<uint64_t> g_frames{0};               // the game's frames shown
 std::atomic<uint64_t> g_ring_frame{~0ull >> 1};  // the last one with the health ring
 std::atomic<uint64_t> g_wide_top_frame{~0ull >> 1};  // the last one with a HUD piece across the top right's edge
 std::atomic<int> g_debug_hud{0};                 // SM2_DEBUG_HUD=<n>: the next n flat draws in the log, from each F7
@@ -304,10 +304,9 @@ void renderer_game_draw(const SurfaceState& surface, const DrawState& state, flo
     }
 }
 
-// Only the game's own frames count: under the in-game menu (F1) the paused picture is presented every blank, and the
-// ring and the map, not drawn meanwhile, seemed gone on resuming; the map came out at full size for a moment.
-void renderer_game_frame_shown() {
-    if (!game_paused()) ++g_frames;
-}
+// Only the game's own frames count, not its last picture presented again: every blank under the in-game menu (F1), where the
+// ring and the map seemed gone on resuming, and ten times a second while a frame takes longer than that, which cut the
+// frame in two: the ring's pieces were narrowed apart from each other.
+void renderer_game_frame_shown() { g_frames = nv2a_frames_shown(); }
 
 }  // namespace xport::pc
