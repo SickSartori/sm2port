@@ -37,9 +37,9 @@
   in. The balance is now the same at every volume. At 100 nothing changes.
 - **The Linux package's `install.sh` runs, and installs all of the package.** It was packed with Windows' line endings, so on
   Linux it stopped at its first command; and it left out the ready-made shaders and the costume template (this second part
-  found in mc3port). Tried without Wine; nobody has told us of the game on Linux yet.
+  found in mc3port). Tried on Arch Linux with Wine 11.23; to play, Proton is the better choice (README, Linux).
 - **Under Wine, old pictures no longer show through** (found in mc3port, in its sky and HUD): Wine leaves out the way sm2port
-  cleared the picture, which is now drawn. Not tried under Wine with this game; on Windows the picture is as before in the
+  cleared the picture, which is now drawn. Not seen to matter in this game yet; on Windows the picture is as before in the
   scenes compared, with no drop at 60 and 120 fps.
 - **Without Vulkan under Proton, sm2port says what is missing** instead of closing with nothing on the screen (found in
   mc3port, not tried with this game).

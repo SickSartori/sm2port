@@ -118,11 +118,13 @@ Settings, Game in the launcher backs up your saves and restores a backup. Each b
 `saves_backup`; the saves a restore replaces become a new backup, so you can always go back. They are on the same disk
 as the game's files: copy `saves_backup` elsewhere to be safe from a broken disk.
 
-### Linux (experimental, not tried yet)
+### Linux (experimental)
 
 sm2port is a Windows program; like [mc3port](https://github.com/SickSartori/mc3port#linux-experimental), which uses the
-same runtime, it should run on Linux through **Wine**. **Nobody has tried this game there yet**: if you do, please
-[tell us how it went](https://github.com/SickSartori/sm2port/issues), with `sm2port.log`.
+same runtime, it runs on Linux through **Proton** or **Wine**. **Use Proton if you can.** We have only tried a few minutes
+of it on Arch Linux, with no graphics card and no sound: with GE-Proton 11-20 the city and the HUD were drawn right, and one
+start of eight closed by itself; with Wine 11.23 and no 32-bit libraries the game stayed at its loading screen. Please
+[tell us how it goes](https://github.com/SickSartori/sm2port/issues) on your PC, with `sm2port.log`.
 
 - **A recent Wine with 32-bit support** (sm2port is a 32-bit program), with the 32-bit Vulkan and OpenGL libraries of
   your distribution: without them Wine has no Direct3D 11.
@@ -130,7 +132,7 @@ same runtime, it should run on Linux through **Wine**. **Nobody has tried this g
   sm2port to `~/.local/share/sm2port`, makes a Wine prefix of its own there, checks that Direct3D 11 starts (and says
   what to install if it does not), and adds the `sm2port` command and an applications menu entry. Run it again to
   update. Settings and saves are in that one folder; the script says how to remove it.
-- **Or the portable zip**: extract it and run `wine sm2.exe` from its folder.
+- **Or the portable zip**: extract it and run its `sm2.exe` with Proton, or `wine sm2.exe` from its folder.
 - **Keep `d3dcompiler_47_microsoft.dll` next to `sm2.exe`**: it is Microsoft's shader compiler, which sm2port uses
   under Wine because Wine's own makes some shaders wrong (found in mc3port, issue 49).
 
@@ -209,7 +211,7 @@ there). Language, frame rate, VSync, aspect ratio and resolution apply the next 
   place in the street becomes a level in each ear, not the console's filters. The sound may differ from the console.
 - Online play (Xbox Live) is not available. Only the Italian, the European (French, German, Spanish) and the World releases are supported.
 - On screens wider than 16:9, choose 21:9 in the settings: the game's menus and texts, and the web counter at the bottom left, are then wider than they should be, and films and loading screens keep bars at the sides.
-- Linux (Wine, Proton) has not been tried with this game: see [Linux](#linux-experimental-not-tried-yet).
+- Linux (Proton, Wine) is experimental and little tried: see [Linux](#linux-experimental).
 
 ## Troubleshooting
 
