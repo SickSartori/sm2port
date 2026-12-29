@@ -603,7 +603,12 @@ void patch_wide_shape(const Xbe& xbe) {
 // - the 4:3 shape of the corners (World 0x261940: x sin, y 0.75 sin, z cos; 0x2619EB and 0x261A58): vertical over
 //   horizontal of the real view.
 // A little wider than the picture (kCullMargin), as the angle can change between this frame's update and the planes.
+// The renderer then leaves out each mesh past six planes of its own (World 0x343AC0, tested at 0x347DC0), made for half
+// the horizontal angle of 4:3: with the view widened to the sides, what stood whole between 45 and 53 degrees was
+// missing from a 16:9 picture (sm2port issue 13). They take the angle from the perspective made just before instead.
 constexpr uint32_t kProjectionShapeDivide = 0x003437A6;  // World 0x343AA6: fdiv dword ptr [eax+1CCh]
+constexpr uint32_t kRendererPlanes = 0x003437C0;         // World 0x343AC0: the half angle, fov times pi/360
+constexpr uint32_t kHalfDegree = 0x004778C8;             // World 0x477BA8: pi/360
 constexpr uint32_t kCullSidesFirst = 0x00261652;         // World 0x261952: fmul dword ptr [pi/4]
 constexpr uint32_t kCullSidesSecond = 0x0026BD10;        // World 0x26C010: fmul dword ptr [pi/4]
 constexpr uint32_t kCullTopBottom = 0x0026BDEA;          // World 0x26C0EA: fmul dword ptr [pi/4]
@@ -698,6 +703,28 @@ void patch_marker_lens(const Xbe& xbe) {
     log_line("HLE: the markers over the world follow the view");
 }
 
+// movss xmm0,[eax+210h]; mulss xmm0,[pi/360]; movss [esp+0Ch],xmm0; fld [esp+0Ch], where eax is the render state and its
+// perspective, at +40h, has just been made: the half angle is atan(1 / perspective[0][0]), the same as the game's when
+// the view is not widened.
+void patch_renderer_planes(const Xbe& xbe) {
+    std::vector<uint8_t> original = {0xF3, 0x0F, 0x10, 0x80, 0x10, 0x02, 0x00, 0x00, 0xF3, 0x0F, 0x59, 0x05, 0,
+                                     0,    0,    0,    0xF3, 0x0F, 0x11, 0x44, 0x24, 0x0C, 0xD9, 0x44, 0x24, 0x0C};
+    const uint32_t constant = build_address(xbe, kHalfDegree);
+    std::memcpy(&original[12], &constant, 4);
+    const uint32_t address = find_address(xbe, kRendererPlanes, original);
+    if (!address) {
+        log_line("HLE: renderer's planes at %08X do not match this XBE, objects near the sides may be left out",
+                 kRendererPlanes);
+        return;
+    }
+    // fld1; fld dword ptr [eax+40h]; fpatan; fst dword ptr [esp+0Ch]
+    static const uint8_t kFromPerspective[] = {0xD9, 0xE8, 0xD9, 0x40, 0x40, 0xD9, 0xF3, 0xD9, 0x54, 0x24, 0x0C};
+    auto* code = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address));
+    std::memset(code, 0x90, original.size());
+    std::memcpy(code, kFromPerspective, sizeof(kFromPerspective));
+    log_line("HLE: renderer's planes at %08X follow the perspective", address);
+}
+
 void patch_view(const Xbe& xbe) {
     const auto operand = [](const volatile float* value) {
         return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(value));
@@ -727,6 +754,7 @@ void patch_view(const Xbe& xbe) {
             code[1] = 0x35;
             std::memcpy(code + 2, &value, 4);
             log_line("HLE: perspective at %08X keeps the 4:3 height, the screen's shape widens the view", address);
+            patch_renderer_planes(xbe);
         } else {
             g_wide_view = false;
             log_line("HLE: perspective at %08X does not match this XBE, the view stays the game's", kProjectionShapeDivide);
@@ -810,6 +838,84 @@ void patch_hiding_quads(const Xbe& xbe) {
         std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(call + 1)), &relative, sizeof(relative));
     }
     log_line("HLE: a building hides nothing from its own roof");
+}
+
+// A building is drawn in full detail up to 220 m from the camera, if it also touches an area on the ground (World
+// 0x2216F0): the hull of the camera and of the rays of the picture's corners and middle, each to where it meets the
+// ground, at most at a distance (250 m and more, see patch_draw_distance). Between two corners at that distance the hull
+// runs straight, and the middle's ray meets the ground early when the view looks down: ahead, the area ended at 71% of the
+// distance in 4:3 and at 60% in 16:9. A building across a park was plain in the middle of the picture and got its windows
+// and lights back at a side (sm2port issue 13). Points on the arc between those corners are added. The area chooses the
+// city's regions, then the buildings in them. In 4:3 the same place shows nothing wrong: the wide view brought it out.
+constexpr uint32_t kRegionArea = 0x00236E8A;    // World 0x23718A: add eax, 20h; push ecx; call 0x2216F0
+constexpr uint32_t kBuildingArea = 0x00229E45;  // World 0x22A145: add eax, 20h; push edx; call 0x2216F0
+struct GroundArea {
+    uint32_t count;
+    float point[14][2];  // as many as fit in the callers'
+};
+uint32_t g_ground_area = 0;
+void(__cdecl* g_ground_hull)(GroundArea* area) = nullptr;
+const float* const* g_view_points = nullptr;  // +0x178: how many, then the camera and the picture's corners
+
+void __cdecl ground_area_round(GroundArea* area, float distance, const float* forward) {
+    const float* eye = *g_view_points + 0x17C / 4;
+    const float length = std::hypot(forward[0], forward[2]);
+    if (length < 0.01f) return;  // straight up or down
+    const float ahead[2] = {forward[0] / length, forward[2] / length};
+    const auto add = [&](float x, float z) {
+        const float size = std::hypot(x, z);
+        auto& point = area->point[area->count++];
+        point[0] = eye[0] + x / size * distance, point[1] = eye[2] + z / size * distance;
+    };
+    const uint32_t count = area->count;  // six at most
+    for (uint32_t i = 0; i < count; ++i) {
+        const float side[2] = {(area->point[i][0] - eye[0]) / distance, (area->point[i][1] - eye[2]) / distance};
+        const float along = side[0] * ahead[0] + side[1] * ahead[1];
+        if (std::abs(std::hypot(side[0], side[1]) - 1) < 0.001f && std::abs(along) < 0.999f)
+            add(side[0] + ahead[0], side[1] + ahead[1]);
+    }
+    if (area->count == count) return;  // the whole picture meets the ground nearer
+    add(ahead[0], ahead[1]);
+    g_ground_hull(area);
+}
+
+// The game's function takes the forward direction in eax and the ground's height in xmm3.
+__declspec(naked) void round_ground_area() {
+    __asm {
+        push eax
+        push dword ptr [esp + 12]
+        push dword ptr [esp + 12]
+        mov eax, dword ptr [esp + 8]
+        call g_ground_area
+        mov eax, dword ptr [esp + 16]  // the game's function has used its first argument as its own
+        mov dword ptr [esp], eax
+        call ground_area_round
+        add esp, 12
+        ret
+    }
+}
+
+void patch_ground_area(const Xbe& xbe) {
+    const uint32_t regions = find_address(xbe, kRegionArea, {0x83, 0xC0, 0x20, 0x51, 0xE8, 0x5D, 0xA5, 0xFE, 0xFF});
+    const uint32_t buildings = find_address(xbe, kBuildingArea, {0x83, 0xC0, 0x20, 0x52, 0xE8, 0xA2, 0x75, 0xFF, 0xFF});
+    const uint32_t area = regions + 9 - 0x00015AA3;
+    const auto* code = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(area));
+    // mov esi, [view]; add esi, 178h ... push ebx; call hull
+    if (!regions || !buildings || code[0x25] != 0x8B || code[0x26] != 0x35 || code[0x2D6] != 0x53 || code[0x2D7] != 0xE8) {
+        log_line("HLE: the area in full detail at %08X does not match this XBE, buildings may lose it ahead", kRegionArea);
+        return;
+    }
+    uint32_t view = 0, hull = 0;
+    std::memcpy(&view, code + 0x27, 4);
+    std::memcpy(&hull, code + 0x2D8, 4);
+    g_view_points = reinterpret_cast<const float* const*>(static_cast<uintptr_t>(view));
+    g_ground_hull = reinterpret_cast<void(__cdecl*)(GroundArea*)>(static_cast<uintptr_t>(area + 0x2DC + hull));
+    g_ground_area = area;
+    for (const uint32_t site : {regions, buildings}) {
+        const uint32_t relative = address_of(reinterpret_cast<const void*>(&round_ground_area)) - (site + 9);
+        std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(site + 5)), &relative, sizeof(relative));
+    }
+    log_line("HLE: buildings keep their detail as the view turns");
 }
 
 // Setting hero_skin: the hero's costume, by the game's own costume change, the one its missions use (World 0x2F4390:
@@ -1064,6 +1170,7 @@ void apply_hle_patches(const Xbe& xbe) {
     patch_wide_shape(xbe);
     patch_view(xbe);
     patch_hiding_quads(xbe);
+    patch_ground_area(xbe);
     patch_field_of_view(xbe);
     patch_draw_distance(xbe);
     patch_hero_skin(xbe);

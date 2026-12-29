@@ -1,14 +1,25 @@
 # Changelog
 
-## 0.2.5
+## 0.2.5 (2026-12-29)
 
 ### Fixed
 
+- **In a wide picture, objects no longer vanish near its sides** (issue 13). The renderer leaves out each object past planes
+  of its own, 45 degrees from the middle, while the 16:9 view added in 0.2.4 reaches 53: roof vents, air conditioners and the
+  walls and roofs of buildings that stood whole in the last eighth of the picture, on either side, were missing, and came
+  back as the view turned to them; a 21:9 screen lost more than a fifth on each side. The planes now follow the view. In
+  test turns of the camera over the rooftops most had something missing at a side; with the fix nothing was found missing.
 - **Objects in plain sight no longer vanish from a roof.** The game leaves out what is behind a building, and takes a
   building for the two diagonals of its plan: from its own roof or courtyard those stand in the open air, and hid water
   towers, roof vents, skylights, lamps, trees and cars that nothing covers, on and off as the view turned. From inside a
   building's plan its diagonals now hide nothing. Seen near the Daily Bugle, where one view had lost three water towers;
   the same views now lose none. The game's own mistake, whatever the picture's shape.
+- **A building no longer loses its windows and lights as the view turns to it** (issue 13). The game draws buildings in full
+  detail up to 220 meters away, but with the view tilted down it measured that short straight ahead: a building 150 to 220
+  meters away, across a park for example, was a plain dark front in the middle of the picture and got its detail back at
+  either side. The 16:9 view added in 0.2.4 brought this out: at the same place 4:3 shows nothing wrong. The distance is now
+  the same wherever you look. Farther buildings stay plain, as on the Xbox; Settings > Graphics > Draw distance moves that
+  limit.
 - **A gap in the sound no longer leaves it late.** When the PC could not feed the sound device for a moment (a load, another
   program), the sound went on from where it had stopped while the game had gone on: a scene's speech and music stayed that
   much behind the picture until its end. The mixer now skips what the gap took, a third of a second at most, as the game
@@ -19,6 +30,19 @@
   left out; a stall during it is caught up with as before. Measured with stalls of 300 ms made on purpose: 320 ms ahead in
   the first scene and 290 ms in a line of Jameson's before, 20 and 10 ms now. It may be what issue 11 reports; here no
   stall fell in that moment by itself, so that is not confirmed.
+- **Below 10 fps the health ring stays in one piece.** On a PC that slow, or in a long stall, its red arcs were drawn outside
+  the ring and the markers' arrows beside their circle: the last picture, shown again meanwhile, counted as a new frame.
+- **At a low volume, loud effects no longer cover the music** (found in mc3port). sm2port turns down the effects when many
+  play at once, so that music and voices stay audible; it did so after applying the volume, and at a low one never stepped
+  in. The balance is now the same at every volume. At 100 nothing changes.
+- **The Linux package's `install.sh` runs, and installs all of the package.** It was packed with Windows' line endings, so on
+  Linux it stopped at its first command; and it left out the ready-made shaders and the costume template (this second part
+  found in mc3port). Tried on Arch Linux with Wine 11.23; to play, Proton is the better choice (README, Linux).
+- **Under Wine, old pictures no longer show through** (found in mc3port, in its sky and HUD): Wine leaves out the way sm2port
+  cleared the picture, which is now drawn. Not seen to matter in this game yet; on Windows the picture is as before in the
+  scenes compared, with no drop at 60 and 120 fps.
+- **Without Vulkan under Proton, sm2port says what is missing** instead of closing with nothing on the screen (found in
+  mc3port, not tried with this game).
 - **R is Spider Reflexes and the middle mouse button recenters the camera**, as the Keyboard tab says: the two were the
   other way round, against the game's own Controller Setup page (Black is Spider Reflexes, White recenters). If you have
   changed any key, yours are kept as they are: put these two right in Settings > Keyboard.
