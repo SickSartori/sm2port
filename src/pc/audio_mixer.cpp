@@ -453,13 +453,14 @@ void mix(float* out, uint32_t frames) {
     // Master level (the Xbox keeps headroom too), then the effects' limiter on their own, then both added and the
     // last limiter (LimitedBuses) for the moments when a loud effect and a loud music peak fall together.
     // 0.3 at full volume: at 0.4 the limiter was turning the sound down three quarters of the time while driving.
-    // Read every chunk: the in-game menu changes it.
-    const float master_gain = 0.3f * std::clamp(setting("volume"), 0.0f, 100.0f) / 100.0f;
+    constexpr float kMasterGain = 0.3f;
     for (uint32_t i = 0; i < frames * 2; ++i) {
-        out[i] *= master_gain;
-        effects[i] *= master_gain;
+        out[i] *= kMasterGain;
+        effects[i] *= kMasterGain;
     }
-    const LimitedBuses::Turned turned = g_buses.combine(out, effects, frames);
+    // The volume is read every chunk: the in-game menu changes it.
+    const float volume = std::clamp(setting("volume"), 0.0f, 100.0f) / 100.0f;
+    const LimitedBuses::Turned turned = g_buses.combine(out, effects, frames, volume);
     g_statistics.limited_effects += turned.effects;
     g_statistics.limited_samples += turned.mix;
     float peak = 0;

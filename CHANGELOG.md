@@ -30,6 +30,9 @@
   left out; a stall during it is caught up with as before. Measured with stalls of 300 ms made on purpose: 320 ms ahead in
   the first scene and 290 ms in a line of Jameson's before, 20 and 10 ms now. It may be what issue 11 reports; here no
   stall fell in that moment by itself, so that is not confirmed.
+- **At a low volume, loud effects no longer cover the music** (found in mc3port). sm2port turns down the effects when many
+  play at once, so that music and voices stay audible; it did so after applying the volume, and at a low one never stepped
+  in. The balance is now the same at every volume. At 100 nothing changes.
 - **The Linux package's `install.sh` runs, and installs all of the package.** It was packed with Windows' line endings, so on
   Linux it stopped at its first command; and it left out the ready-made shaders and the costume template (this second part
   found in mc3port). Tried without Wine; nobody has told us of the game on Linux yet.
