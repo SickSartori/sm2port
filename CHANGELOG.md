@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **The final fight with Doc Ock no longer goes back to the flight to the warehouse** (issue 17), so the story can be
+  finished again. Since 0.2.0 the city loads faster than on the Xbox, and the mission took a short gap in the loading of the
+  arena for its end: it went on before all nine control panels were there, and the game started the mission over. It now
+  waits for one second without loading. Tried with the save of the player who reported it: at 30 fps the mission started
+  over each time without the change and never with it. The fight has not been played to its end.
 - **sm2port starts from a folder with any letters in its name.** A Windows user name or a folder with letters the PC's
   language does not have (Cyrillic or Japanese on an English Windows, or the Polish ł) closed it at the first start
   without a word, and again each time a setting was saved. Needs Windows 10 version 1903 or later.

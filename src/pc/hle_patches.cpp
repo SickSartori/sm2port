@@ -1157,6 +1157,18 @@ void apply_hle_patches(const Xbe& xbe) {
             log_line("HLE: frame rate mode not found, the game stays at 29.97 fps");
         }
     }
+    // The scripts' "wait until the streaming is done" (World 0x2F4260) returns after 4 frames in a row with both of its
+    // loading queues empty. With the loader thread's shorter sleep (kPatches) the first queue empties at once, before
+    // the second one fills: on entering the arena of the final fight with Doc Ock the script went on 0.26 s after the
+    // move, did not find the first control panels, and the game restarted the mission (issue 17; up to 6 empty frames
+    // counted before the panels' packs). A second of empty queues instead, at any frame rate.
+    if (const uint32_t wait = find_address(xbe, 0x002F3F8D, {0x83, 0xF8, 0x03, 0x89, 0x0E, 0x7E, 0x0C})) {
+        const auto frames = static_cast<uint8_t>(std::clamp(setting_at_start("frame_rate"), 30.0f, 120.0f));
+        *reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(wait) + 2) = frames;
+        log_line("HLE: scripts wait for %u frames without streaming at %08X", frames, wait);
+    } else {
+        log_line("HLE: the scripts' wait for the streaming does not match this XBE, not changed");
+    }
     g_clock = find_clock(xbe);
     if (g_clock) {
         log_line("HLE: game clock at %08X", static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_clock)));
