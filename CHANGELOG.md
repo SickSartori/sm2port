@@ -1,13 +1,18 @@
 # Changelog
 
-## 0.3.0 (in development)
+## 0.2.6 (in development)
 
 ### Fixed
 
-- **The final fight with Doc Ock no longer goes back to the flight to the warehouse** (issue 17). Since 0.2.0 the city loads faster than on the Xbox, and the mission took a short gap in the loading of the
-  arena for its end: it went on before all nine control panels were there, and the game started the mission over. It now
-  waits for one second without loading. Tried with the save of the player who reported it: at 30 fps the mission started
-  over each time without the change and never with it. The fight has not been played to its end.
+- **The final fight with Doc Ock no longer goes back to the flight to the warehouse** (issue 17). Since 0.2.0 the city
+  loads faster than on the Xbox, and the mission took a short gap in the loading of the arena for its end: it went on
+  before all nine control panels were there, and the game started the mission over. It now waits for one second without
+  loading, and so do the other missions with the same wait: they start about a second later. Tried with the save of the
+  player who reported it: at 30 fps the mission started over each time without the change and never with it, and at 60 and
+  120 fps the fight starts too. Not tried: the fight to its end, and a Steam Deck.
+- **At 120 fps the films play at their own speed** (issue 17). They ran twice as fast, ahead of their sound: they show a
+  picture every second refresh of the screen, and at 120 fps the port gives the game twice as many. Measured on the two
+  opening films: 10.4 seconds each at 60 and at 120 fps, 5.2 before at 120.
 - **sm2port starts from a folder with any letters in its name.** A Windows user name or a folder with letters the PC's
   language does not have (Cyrillic or Japanese on an English Windows, or the Polish ł) closed it at the first start
   without a word, and again each time a setting was saved. Needs Windows 10 version 1903 or later.
