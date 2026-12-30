@@ -1076,6 +1076,8 @@ void patch_draw_distance(const Xbe& xbe) {
 
 // Set once the game's step is made for 120 fps, before the GPU's thread starts.
 static bool g_blanks_at_120 = false;
+// The blanks the game waits for each picture: 1 in its 59.94 fps mode, 2 in the 29.97 one, which it takes for its films.
+static const volatile uint32_t* g_blanks_a_picture = nullptr;
 
 bool hle_wide_shape() { return g_wide_shape; }
 
@@ -1108,7 +1110,7 @@ uint32_t build_address(const Xbe& xbe, uint32_t italy_address) {
     }
 }
 
-bool hle_blanks_at_120() { return g_blanks_at_120; }
+bool hle_blanks_at_120() { return g_blanks_at_120 && !(g_blanks_a_picture && *g_blanks_a_picture == 2); }
 
 void hle_scene_sound_starts() {
     g_scene_sound = std::chrono::steady_clock::now();
@@ -1132,6 +1134,16 @@ void apply_hle_patches(const Xbe& xbe) {
             if (const uint32_t constant = setting_at_start("frame_rate") >= 120 ? find_address(xbe, 0x0048F158, original) : 0) {
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(constant)) = rate * 2;
                 g_blanks_at_120 = true;
+                // The films wait 2 blanks a picture: at 120 Hz they played at double speed, ahead of their sound. D3D takes
+                // 3 blanks at most (0x3C3CDA), so the blanks go back to 60 Hz while a film plays. The count's address
+                // comes from the mode's setter: mov eax,1; mov [count],eax.
+                if (const uint32_t setter = find_address(xbe, 0x0034EA6A, {0xB8, 0x01, 0x00, 0x00, 0x00, 0xA3})) {
+                    const uint32_t count = *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(setter) + 6);
+                    g_blanks_a_picture = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(count));
+                    log_line("HLE: 60 blanks a second in the films, by the count at %08X", count);
+                } else {
+                    log_line("HLE: the films' frame rate does not match this XBE, they play at double speed");
+                }
                 log_line("HLE: frame rate at %08X set to 119.88 fps", constant);
                 // Two places take seconds from the blank of the last swap times 1/60 (0x46689C), not from the step:
                 // the renderer's time (0x344290) and a repeating one, of which 0x307C9A keeps the fraction. At 120 Hz

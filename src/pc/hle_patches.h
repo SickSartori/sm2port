@@ -23,8 +23,8 @@ void hle_frame();
 // While the mouse turned the camera lately: the game keeps the camera where it is, as with the stick held.
 void hle_mouse_holds_camera(bool holds);
 
-// Setting frame_rate 120: whether the game takes its step from 120 blanks a second. If not, they stay at 60, or it would
-// play at double speed.
+// Setting frame_rate 120: whether the game takes its step from 120 blanks a second now. If not (a disc not known, a film),
+// they are 60, or it would play at double speed.
 bool hle_blanks_at_120();
 
 // Setting widescreen 2: whether the game's camera took the screen's shape. If not, 3D frames stay 16:9.
