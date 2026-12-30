@@ -4,8 +4,7 @@
 
 ### Fixed
 
-- **The final fight with Doc Ock no longer goes back to the flight to the warehouse** (issue 17), so the story can be
-  finished again. Since 0.2.0 the city loads faster than on the Xbox, and the mission took a short gap in the loading of the
+- **The final fight with Doc Ock no longer goes back to the flight to the warehouse** (issue 17). Since 0.2.0 the city loads faster than on the Xbox, and the mission took a short gap in the loading of the
   arena for its end: it went on before all nine control panels were there, and the game started the mission over. It now
   waits for one second without loading. Tried with the save of the player who reported it: at 30 fps the mission started
   over each time without the change and never with it. The fight has not been played to its end.
