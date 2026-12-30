@@ -95,7 +95,7 @@ if(WIN32)
     # Launcher: linked at the XBE base (0x10000) so Windows reserves the game's address range for us.
     # It has no CRT; runtime checks and security cookies would pull one in.
     string(REPLACE "/RTC1" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
-    add_executable(sm2 src/pc/launcher.c res/sm2.rc)
+    add_executable(sm2 src/pc/launcher.c res/sm2.rc ${XPORT_DIR}/res/utf8.manifest)
     target_compile_definitions(sm2 PRIVATE ${SM2_VERSION_DEFINES} SM2_RC_APP=1)
     target_compile_options(sm2 PRIVATE /GS-)
     target_link_libraries(sm2 PRIVATE kernel32 user32)

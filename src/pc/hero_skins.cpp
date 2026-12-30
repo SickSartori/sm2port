@@ -29,8 +29,9 @@ int costume_of(const std::filesystem::path& folder) {
 
 }  // namespace
 
-// shortcut: a name that Windows' own code page cannot spell (Japanese on an Italian PC) is left out, as xport's
-// renderer_replacement_folder takes it in that code page; have it take UTF-8 if a player asks.
+// shortcut: before Windows 10 1903, where sm2.exe's manifest does not make UTF-8 the code page, a name that Windows' own
+// cannot spell (Japanese on an Italian PC) is left out, as xport's renderer_replacement_folder takes it in that code
+// page; have it take UTF-8 if a player asks.
 std::vector<std::string> hero_skins(const std::vector<std::filesystem::path>& places) {
     std::vector<std::string> names;
     for (const std::filesystem::path& place : places) {

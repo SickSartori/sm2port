@@ -144,7 +144,7 @@ void settings_load(const std::filesystem::path& file) {
     g_file_new = !std::filesystem::exists(file);
     if (g_file_new) {
         write_defaults(file);
-        log_line("settings: %s written with the defaults", file.string().c_str());
+        log_line("settings: %s written with the defaults", file.filename().string().c_str());
     }
     std::ifstream in(file);
     std::string line;
@@ -213,18 +213,20 @@ void save_line(const char* key, const std::string& value, const char* comment) {
         lines.push_back(std::string(key) + " = " + value);
     }
     // Written beside the file and renamed over it: a crash in between leaves the old file, not an empty one.
-    const std::filesystem::path temporary = g_file.string() + ".tmp";
+    auto temporary = g_file;
+    temporary += ".tmp";
     {
         std::ofstream out(temporary, std::ios::trunc);
         for (const std::string& line : lines) out << line << "\n";
+        out.close();  // the last part reaches the disk here: a full one is seen only after
         if (!out) {
-            log_line("settings: could not write %s", temporary.string().c_str());
+            log_line("settings: could not write %s", temporary.filename().string().c_str());
             return;
         }
     }
     std::error_code error;
     std::filesystem::rename(temporary, g_file, error);
-    if (error) log_line("settings: could not replace %s: %s", g_file.string().c_str(), error.message().c_str());
+    if (error) log_line("settings: could not replace %s: %s", g_file.filename().string().c_str(), error.message().c_str());
 }
 
 }  // namespace
