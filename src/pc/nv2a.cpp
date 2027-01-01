@@ -1267,14 +1267,14 @@ void interrupt_thread() {
     static const bool interrupts_disabled = GetEnvironmentVariableW(L"SM2_NO_GPU_IRQ", nullptr, 0) != 0;
 
     using Clock = std::chrono::steady_clock;
-    // The game shows a frame every second vertical blank: 30 fps at the Xbox's 60 Hz.
-    const auto period = std::chrono::nanoseconds(1000000000 / nv2a_vblank_hz());
+    // The game shows a frame every second vertical blank: 30 fps at the Xbox's 60 Hz. The rate changes for the films.
+    const auto period = [] { return std::chrono::nanoseconds(1000000000 / nv2a_vblank_hz()); };
     // The blanks from a high-resolution timer: a wait in whole milliseconds made each one late by up to a millisecond,
     // and the next one early by as much, which a frame of nearly a whole blank then missed (Spider-Man 2 at 120 fps:
     // 111 fps, 119.7 with the timer). Windows before 10 1803 has no such timer: there the waits in milliseconds.
     const HANDLE timer =
         CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    auto next = Clock::now() + period;
+    auto next = Clock::now() + period();
     for (;;) {
         const auto now = Clock::now();
         {
@@ -1310,8 +1310,8 @@ void interrupt_thread() {
         }
         if (raise && !interrupts_disabled) trigger_interrupt(kGpuBusInterruptLevel);
         if (!vblank) continue;
-        next += period;
-        if (Clock::now() > next + period * 4) next = Clock::now() + period;  // do not try to catch up
+        next += period();
+        if (Clock::now() > next + period() * 4) next = Clock::now() + period();  // do not try to catch up
 
         // Counted before the GPU thread is woken to present: it reads the count to time the frame, and woken on
         // another core it read it a blank short (one frame of 1 blank and the next of 3, where both had 2).
