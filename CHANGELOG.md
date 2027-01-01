@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.6 (in development)
+## 0.2.6 (2027-01-01)
 
 ### Fixed
 
