@@ -10,6 +10,9 @@
   loading, and so do the other missions with the same wait: they start about a second later. Tried with the save of the
   player who reported it: at 30 fps the mission started over each time without the change and never with it, and at 60 and
   120 fps the fight starts too. Not tried: the fight to its end, and a Steam Deck.
+  The European disc in French, German and Spanish has that part of the game elsewhere, and a player's log shows the same
+  restarts there: the change is now looked for by its content, and if it is not found the city loads at the Xbox's pace.
+  Not tried on that disc.
 - **At 120 fps the films play at their own speed** (issue 17). They ran twice as fast, ahead of their sound: they show a
   picture every second refresh of the screen, and at 120 fps the port gives the game twice as many. Measured on the two
   opening films: 10.4 seconds each at 60 and at 120 fps, 5.2 before at 120.

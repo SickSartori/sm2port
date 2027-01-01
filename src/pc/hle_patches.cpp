@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "pc/exec_memory.h"
+#include "pc/find_code.h"
 #include "pc/game_pause.h"
 #include "pc/hero_skins.h"
 #include "pc/log.h"
@@ -280,6 +281,8 @@ struct Patch {
     std::vector<uint8_t> replacement;
 };
 
+constexpr uint32_t kLoaderSleep = 0x0038DC79;
+
 // XAPI input functions (XPP library, XDK 5849), found from the game's call sequence:
 //   XInitDevices(0, 0); while (XGetDeviceEnumerationStatus() == BUSY); XGetDevices(XDEVICE_TYPE_GAMEPAD); ...
 // XInitDevices would start the USB host controller driver; instead nothing is enumerated here, and the controllers
@@ -304,7 +307,7 @@ const Patch kPatches[] = {
     // AMALGA_XB.PAK at start (151 of them, black screen meanwhile) and the city's streaming later. With the game on
     // one core it also waits for the main thread every round, so the start took 7 to 11 s. Sleep(1) instead:
     // "push 1Eh; call Sleep" becomes "push 1".
-    {"loader thread sleep", 0x0038DC79, {0x6A, 0x1E, 0xE8}, {0x6A, 0x01}},
+    {"loader thread sleep", kLoaderSleep, {0x6A, 0x1E, 0xE8}, {0x6A, 0x01}},
     // The objects near the camera each frame go into one of two lists (World 0x4F6F0C and 0x4F6F10, swapped every frame)
     // allocated for 750 entries {object, value}, filled with no check of that size (World 0x234355 and 0x241348) and then
     // sorted. With setting draw_distance above 200% more objects fade in than that: at 250% 796 were counted on entering
@@ -337,6 +340,18 @@ uint32_t find_address(const Xbe& xbe, uint32_t address, const std::vector<uint8_
     if (candidate && std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(candidate)), original.data(),
                                  original.size()) == 0)
         return candidate;
+    return 0;
+}
+
+// Code with no address in it, wherever this build has it: the Europe (Fr,De,Es) one has much of its code elsewhere
+// (build_address). 0 if it is not in .text, or there more than once.
+uint32_t find_in_text(const Xbe& xbe, const std::vector<uint8_t>& code) {
+    for (const XbeSection& section : xbe.sections()) {
+        if (section.name != ".text") continue;
+        const auto* begin = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(section.virtual_address));
+        const uint8_t* found = find_only(begin, begin + std::min(section.raw_size, section.virtual_size), code);
+        return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(found));
+    }
     return 0;
 }
 
@@ -1173,13 +1188,16 @@ void apply_hle_patches(const Xbe& xbe) {
     // loading queues empty. With the loader thread's shorter sleep (kPatches) the first queue empties at once, before
     // the second one fills: on entering the arena of the final fight with Doc Ock the script went on 0.26 s after the
     // move, did not find the first control panels, and the game restarted the mission (issue 17; up to 6 empty frames
-    // counted before the panels' packs). A second of empty queues instead, at any frame rate.
-    if (const uint32_t wait = find_address(xbe, 0x002F3F8D, {0x83, 0xF8, 0x03, 0x89, 0x0E, 0x7E, 0x0C})) {
+    // counted before the panels' packs). A second of empty queues instead, at any frame rate. Without this the loader
+    // thread keeps its own sleep.
+    const uint32_t wait = find_in_text(xbe, {0x84, 0xC0, 0x74, 0x12, 0x8B, 0x0E, 0x41, 0x8B, 0xC1, 0x83, 0xF8, 0x03,
+                                             0x89, 0x0E, 0x7E, 0x0C, 0xB0, 0x01, 0x5E, 0xC2, 0x08, 0x00});
+    if (wait) {
         const auto frames = static_cast<uint8_t>(std::clamp(setting_at_start("frame_rate"), 30.0f, 120.0f));
-        *reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(wait) + 2) = frames;
+        *reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(wait) + 11) = frames;
         log_line("HLE: scripts wait for %u frames without streaming at %08X", frames, wait);
     } else {
-        log_line("HLE: the scripts' wait for the streaming does not match this XBE, not changed");
+        log_line("HLE: the scripts' wait for the streaming is not in this XBE, the loader thread keeps its sleep");
     }
     g_clock = find_clock(xbe);
     if (g_clock) {
@@ -1204,6 +1222,7 @@ void apply_hle_patches(const Xbe& xbe) {
     std::vector<Patch> patches(std::begin(kPatches), std::end(kPatches));
     if (setting_at_start("camera_modern") != 0) patches.insert(patches.end(), std::begin(kModernCamera), std::end(kModernCamera));
     for (const Patch& patch : patches) {
+        if (patch.address == kLoaderSleep && !wait) continue;
         const uint32_t address = find_address(xbe, patch.address, patch.original);
         if (!address) {
             log_line("HLE: %s at %08X does not match this XBE, not patched", patch.name, patch.address);
